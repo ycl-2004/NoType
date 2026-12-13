@@ -28,6 +28,11 @@ Real dictations misheard names and technical terms: Ghostty → ghosty, Claude C
 
 ## Measurement
 
+This section describes the 2026-11-26 prompt comparison with 13 hotwords. The
+[four-way benchmark](../../outputs/notype-asr-benchmark.md) uses 14 hotwords and scores
+each clip once before filler removal. See [known issue 13](../known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
+for empty results in Auto.
+
 Five passages read aloud (8–23 s, 388 reference characters, punctuation and case ignored), decoded
 offline through NoType's segment decoder and post-processor with Q4_K_M, best of two runs. Terms:
 Ghostty, Claude Code, Codex, Grok, R2T2, parser, NoType, 千问, Qwen, LLM, 语义清洗, HTML, DMA.
@@ -63,8 +68,7 @@ Chinese rather than a translation. parser still came out as Parse.
 
 ## Consequences
 
-- Gains are real but small: terms whose pronunciation is distinctive improve; terms that sound like
-  ordinary words do not.
+- Hotwords can help with distinctive names. Terms that sound like ordinary words remain unreliable.
 - Every decode spends a few dozen extra prompt tokens on the list; measured cost was about 5%.
 - A long or common-word list could bias output; the file's header says so, and the cap bounds it.
 - The forced-language modes now use the template's language prefix instead of an English

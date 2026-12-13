@@ -58,15 +58,12 @@ Sources/Typeless/
 证书的签名会带出 YC 的邮箱，所以不用于公开包）；`/Applications` 里装的是同一份代码的开发证书
 签名版。
 
-日常使用的引擎是 R2T2：2026-11-26 一次 86 秒听写，松手后约 1 秒插入（日志秒级精度）。
-已实测、不再重做的两件事：苹果系统模型做语义清洗不够用（known-issues #6）；Q8 不比 Q4 准，
-错误集中在专有名词（known-issues #5）。
+日常听写以中文为主。本机[继续使用 R2T2](docs/decisions/014-keep-r2t2-for-dictation.md)，中文优先、简体，加载 14 个热词。
+新安装默认识别模式是 Auto（中英混说）。日常体验可接受，[Auto 空转写](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
+只记录，暂不修复或改默认设置。[Cohere Transcribe 2 完整版离线实测](outputs/notype-asr-benchmark.md#cohere-transcribe-2-完整版)仅供对照，未接入 NoType。
 
-R2T2 提示词按模型自己的聊天模板构造，热词来自 `~/Library/Application Support/NoType/hotwords.txt`
-（ADR-013）。实测「中文优先」模式下热词效果明显好于 Auto，专有名词和大小写基本都对；parser
-在两种模式下都还会错（known-issues #5）。改提示词或热词格式时，用 known-issues #5 里的 5 段
-录音做前后对比，录音在 `~/Documents/NoType/benchmark-recordings/`（YC 本人的声音，不进仓库）。
-
-识别后的文字替换表（错写法 → 正确写法）暂缓：YC 从 2026-11-26 起用「中文优先」+ 热词观察几天，
-攒到 3–5 个热词修不好、每次错法都一样的词再做。get、parse、全文这类本身是常用词的错写法不能
-进替换表，会误改正常的话。
+改 R2T2 提示词或热词格式时，按[四组对照](outputs/notype-asr-benchmark.md)复核。
+热词来自 `~/Library/Application Support/NoType/hotwords.txt`（ADR-013），个人录音在
+`~/Documents/NoType/benchmark-recordings/`，不进仓库。文字替换表暂缓，条件及 Q8 对照见
+[已知问题 #5](docs/known-issues.md#5-names-and-technical-terms-are-still-misheard)。
+苹果系统模型的语义清洗已测，结论见已知问题 #6。

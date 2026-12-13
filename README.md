@@ -90,7 +90,7 @@ open /Applications/NoType.app
 
 - **Your voice stays on your Mac.** Both engines run on-device; temporary recordings are deleted after each attempt.
 - **Chinese and English can share a sentence.** Auto mixed recognition is designed for code-switching, with Chinese-first and English-first modes when you want a stronger bias.
-- **Speed where it is available.** On macOS 26, single-language dictation goes through the system recognizer and finishes in a fraction of the time a local model needs.
+- **Single-language dictation.** On macOS 26 or later, you can select macOS Speech for Chinese-first or English-first dictation.
 - **Most of the work happens while you talk.** R2T2 transcribes during recording, so the wait after you stop stays short however long you spoke.
 - **It returns to the right place.** NoType remembers the focused input where dictation began. If that target changes, it keeps the transcript on the clipboard instead of inserting into the wrong field.
 - **It stays out of the way.** No windows are required for normal use; status, modes, permissions, shortcuts, and diagnostics live in the menu bar.
@@ -110,8 +110,8 @@ open /Applications/NoType.app
 
 - Choose **R2T2 Streaming** or **macOS Speech (fast)** from the menu bar; the choice persists across launches. New installs start on R2T2.
 - R2T2 starts transcribing 320 ms into a recording and decodes anything longer than 24 seconds in segments cut at pauses. The live preview is overlay-only and may still revise; stopping uses the same captured-target protection and output modes as macOS Speech.
-- **Auto (中英混說)** always uses R2T2. If macOS Speech is selected, the menu shows the override as `macOS Speech (fast) → R2T2 Streaming`, and the dictation still streams.
-- 中文優先 and English honour the selected engine.
+- **Auto (中英混说)** always uses R2T2. If macOS Speech is selected, the menu shows the override as `macOS Speech (fast) → R2T2 Streaming`, and the dictation still streams.
+- 中文优先 and English honour the selected engine.
 - On macOS 15 macOS Speech is unavailable and every mode uses R2T2.
 - R2T2 is loaded only when a dictation needs it, so staying on macOS Speech for single-language modes avoids its startup cost.
 - **Edit Hotwords…** under the engine menu opens a plain text file (`~/Library/Application Support/NoType/hotwords.txt`) with one term per line. R2T2 receives the list at the start of each dictation, which helps with distinctive names and technical terms. Words that sound like ordinary words may still be misheard, and common words in the list can be inserted where you did not say them.
@@ -119,8 +119,8 @@ open /Applications/NoType.app
 
 **Recognition**
 
-- **Auto (中英混說)** for natural mixed Chinese and English speech.
-- **中文優先** and **English** for language-biased recognition.
+- **Auto (中英混说)** for natural mixed Chinese and English speech.
+- **中文优先** and **English** for language-biased recognition.
 - Follow-model, Simplified Chinese, or Traditional Chinese output preferences.
 - An optional shortcut cycles recognition modes without opening the menu. It is off by default.
 
@@ -154,8 +154,8 @@ output behavior, overlay visibility and timing, shortcuts, or permissions.
 
 | Recognition mode | R2T2 selected | macOS Speech selected |
 | --- | --- | --- |
-| Auto (中英混說) | R2T2 | R2T2 |
-| 中文優先 | R2T2 | macOS Speech |
+| Auto (中英混说) | R2T2 | R2T2 |
+| 中文优先 | R2T2 | macOS Speech |
 | English | R2T2 | macOS Speech |
 
 On macOS 15, every row uses R2T2.
@@ -226,7 +226,7 @@ they change on disk.
 
 The app itself is small. R2T2 adds roughly 1.5 GB the first time it is used. The
 download happens once per Mac rather than once per app version, and nothing is
-downloaded at all if you select macOS Speech and only use 中文優先 or English.
+downloaded at all if you select macOS Speech and only use 中文优先 or English.
 The trade is that a brand-new install needs a network connection before its first
 R2T2 dictation; every dictation after that is fully offline.
 
@@ -260,7 +260,7 @@ Use **R2T2 Streaming**, the default. It handles every mode, including mixed
 Chinese and English, and does most of its work while you speak.
 
 Switch to **macOS Speech (fast)** on macOS 26 if you mostly dictate in one
-language and want the system recognizer for 中文優先 and English. Auto still uses
+language and want the system recognizer for 中文优先 and English. Auto still uses
 R2T2, so mixed speech keeps working.
 
 </details>
@@ -418,7 +418,8 @@ before treating a build as a public, notarized release.
 - The current public build is ad-hoc signed and not notarized.
 - There is no in-app updater; new versions are installed manually.
 - The R2T2 model is downloaded on first use rather than bundled, so a new install needs a network connection before its first R2T2 dictation.
-- Hotwords help R2T2 with distinctive names and terms but not with terms that sound like ordinary words, such as "parser" heard as "parse".
+- Hotwords can help with spelling and capitalization, but R2T2 may still split `NoType` into `no type`.
+- [Auto can return no text](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto), especially with hotwords. If you mainly speak Chinese, try **中文优先** with R2T2.
 - Recordings longer than 24 seconds are decoded in segments. Punctuation at a cut is approximated: a segment's closing `。` becomes `，`.
 - The macOS Speech engine requires macOS 26 or later and cannot detect the spoken language, so Auto uses R2T2 when macOS Speech is selected.
 - The macOS Speech engine has no custom-vocabulary list yet, so proper nouns spoken inside another language can be transliterated rather than spelled.

@@ -1,14 +1,7 @@
 # Known issues and future directions
 
-This document records defects and gaps that are understood but deliberately **not** being fixed
-right now. It is a backlog of directions, not a commitment or a schedule.
-
-Everything here came out of a full review of the dictation pipeline on 2026-08-15. The items that
-review found and that *were* fixed are listed at the bottom for context; the open items are
-described in enough detail that the work can be picked up later without repeating the diagnosis.
-
-Each entry records the evidence, so a future change can be judged against the same observation
-rather than a fresh guess.
+Open items are deferred. Each entry records the evidence and limits of the observation.
+Resolved items appear at the end.
 
 ---
 
@@ -61,11 +54,13 @@ and report it as such, instead of inserting the phrase.
 
 ### 5. Names and technical terms are still misheard
 
-Names and technical terms are often misheard (「千问」, "LLM", "HTML" in real dictations on
-2026-11-26). The prompt now follows R2T2's chat template and carries a user hotword list
-(ADR-013). Under Auto the list fixed distinctive terms such as Ghostty and DMA but not NoType
-(no type) or parser (parse). Under 中文优先 the same list also fixed Claude Code and NoType and kept
-English capitalisation; parser stayed wrong in both modes.
+R2T2 reads a user hotword list at the start of each dictation
+([ADR-013](decisions/013-r2t2-prompt-and-hotwords.md)). In the 2026-12-12
+[four-way comparison](../outputs/notype-asr-benchmark.md), 中文优先 with 14 hotwords
+preserved spelling, spaces and case in 6 of 7 occurrences on the five passages below.
+Auto with the same list preserved 1 of 7. Both recognised `parser` with the list.
+All four settings rendered `NoType` as `no type` and 远场 as 原厂.
+Individual terms vary across recordings and lists.
 
 **A higher-precision model is not the fix (measured 2026-11-26).** Five passages read aloud by the
 user (8–23 s, Voice Memos, converted to 16 kHz mono), decoded offline through NoType's segment
@@ -92,9 +87,9 @@ Reference texts, kept so the same recordings can judge a vocabulary change:
 The recordings are the maintainer's voice, so they are kept out of the repository, in
 `~/Documents/NoType/benchmark-recordings/` on the development Mac.
 
-**Direction.** Terms that hotwords cannot fix would need a text replacement list after
-recognition (for example "no type" → "NoType"), which risks changing words the speaker meant.
-Measure any change against the five recordings above.
+**Deferred.** Revisit text replacement only after 3–5 terms repeatedly fail in the same way
+despite hotwords. Avoid replacing ordinary words such as `get`, `parse` or 全文. Check any
+change against all five recordings.
 
 ### 6. No LLM post-processing
 
@@ -115,6 +110,26 @@ Cleanup ran at roughly 60 characters per second (0.7 s for 20 characters, 8 s fo
 the R2T2 stop latency. Dedicated dictation-cleanup models found at the same time (S1-mini,
 Superflow, Rillo, SpeakoFlow Mini) are English-only; Spokenly Cleanup 1 lists Chinese at lower
 quality. Cleanup is not being pursued until a Chinese-capable option is cheap in memory and latency.
+
+### 13. R2T2 can return an empty transcript in Auto
+
+**Deferred as of 2026-12-12.** Everyday dictation remains acceptable to the maintainer.
+Keep the current settings and behaviour. The offline results below measure two ASCEND
+speakers and do not establish how often this happens during live dictation.
+
+In the [NoType 0.5.0 benchmark](../outputs/notype-asr-benchmark.md#整段返回空文本),
+Auto returned no text on 173 of 441 ASCEND clips with 14 hotwords and 4 of 441 with
+an empty list. Both 中文优先 settings returned text for all 441 clips. All four settings
+returned text for the five personal recordings.
+
+Both independent replays reproduced all 177 empty results. In the instrumented replay,
+the [decoder](../Sources/Typeless/Transcription/R2T2TranscriptionEngine.swift#L420)
+selected the end token `<|im_end|>` (151645) on its first step, before text cleanup.
+Why generation stops immediately remains unknown. When the final transcript is empty,
+NoType reports “Nothing to insert” and leaves the clipboard untouched.
+
+For reproduction, use ASCEND test revision `737e980`. Clip `00208` returned no text only
+in Auto with the list, and `00249` returned no text in Auto with or without the list.
 
 ---
 
