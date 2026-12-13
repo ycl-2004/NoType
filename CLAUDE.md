@@ -60,7 +60,7 @@ Sources/Typeless/
 
 日常听写以中文为主。本机[继续使用 R2T2](docs/decisions/014-keep-r2t2-for-dictation.md)，中文优先、简体，加载 14 个热词。
 新安装默认识别模式是 Auto（中英混说）。日常体验可接受，[Auto 空转写](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
-只记录，暂不修复或改默认设置。[Cohere Transcribe 2 完整版离线实测](outputs/notype-asr-benchmark.md#cohere-transcribe-2-完整版)仅供对照，未接入 NoType。
+只记录，暂不修复或改默认设置。[Cohere Transcribe 2 完整版](outputs/notype-asr-benchmark.md#cohere-transcribe-2-完整版)与[Fun-ASR-Nano-2512 / GLM-ASR-Nano-2512](outputs/notype-asr-benchmark.md#fun-asr-nano-2512-与-glm-asr-nano-2512-对照)的离线实测仅供对照，均未接入 NoType。
 
 改 R2T2 提示词或热词格式时，按[四组对照](outputs/notype-asr-benchmark.md)复核。
 热词来自 `~/Library/Application Support/NoType/hotwords.txt`（ADR-013），个人录音在
