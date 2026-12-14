@@ -7,8 +7,9 @@ All notable user-facing changes to NoType are recorded here.
 ### Added
 
 - The debug log records, for every dictation, how long stopping the recorder, transcribing and
-  inserting each took, and how loud the recording was from frame to frame. The loudness figures
-  say nothing about what was said.
+  inserting each took, how loud each tenth of a second of the recording was, and how many
+  characters had been transcribed by which point. None of it says what was said, and no audio is
+  kept.
 
 ## [0.5.0] - 2026-11-26
 

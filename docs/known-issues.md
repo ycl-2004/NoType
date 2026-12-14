@@ -47,8 +47,10 @@ text at stop roughly halves the wait after stop in replay, and on the built-in m
 whatever was said after the last loud frame ([ADR-015](decisions/015-decode-at-pauses.md)). Every
 streamed dictation logs where the threshold sat for it: `R2T2: levels` gives the spread of frame
 levels, the share of frames over the threshold, and the loudest frame in the first and last 0.3s,
-where the shortcut's key clicks land. `R2T2: stop` gives `quiet=`, the silence the detector
-believed preceded stop, or `n/a` when it heard nothing in the whole recording.
+where the shortcut's key clicks land. `R2T2: envelope` gives the level of every frame, so another
+way of finding pauses can be tried against real dictations, and `R2T2: progress` gives how much
+text there was at each point of the recording. `R2T2: stop` gives `quiet=`, the silence the
+detector believed preceded stop, or `n/a` when it heard nothing in the whole recording.
 
 ### 4. A transcript consisting only of a hallucination is still inserted
 

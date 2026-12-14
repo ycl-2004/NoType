@@ -220,6 +220,21 @@ struct R2T2StreamTests {
         #expect(await runtime.seen.map(\.count) == [144_000])
     }
 
+    @Test
+    func progressIsCountedFromTheStartOfTheRecordingAcrossSegments() async throws {
+        let runtime = SampleRecordingRuntime()
+        let session = R2T2StreamSession(runtime: runtime, language: .mixed,
+                                       chineseScriptPreference: .followModel, previewsEnabled: false)
+        // 30 s without a pause: one segment is cut at the limit and the rest is decoded at stop.
+        for _ in 0..<30 { await session.append(StreamTestAudio.speech(seconds: 1)) }
+        _ = try await session.finish()
+        let progress = await session.progress
+        try #require(progress.count == 2)
+        #expect(progress[0].samples <= R2T2SegmentDecoder.maximumSamples)
+        #expect(progress[1].samples == 480_000)
+        #expect(progress[0].characters < progress[1].characters)
+    }
+
     /// The built-in microphone at a low input volume: the click of the shortcut is over the
     /// detector's threshold and the speech after it is not.
     @Test

@@ -4,7 +4,9 @@ import Foundation
 ///
 /// `AudioEnergyVAD` compares every frame with one fixed threshold. Whether that threshold lies
 /// between room noise and speech depends on the microphone and its input volume, and these numbers
-/// show where it lies in a real dictation. They describe loudness only, never what was said.
+/// show where it lies in a real dictation. With the level of every frame, any other way of finding
+/// pauses can be tried against real dictations without keeping their audio. The numbers describe
+/// loudness only, never what was said.
 struct FrameLevelStatistics {
     /// Frames at each end reported on their own: 0.3 s, where the key clicks of the start and stop
     /// shortcuts land.
@@ -40,5 +42,15 @@ struct FrameLevelStatistics {
             "p90=\(text(percentile(0.9))) max=\(text(sorted[sorted.count - 1])) voiced=\(voiced)% " +
             "head=\(text(levels.prefix(Self.edgeFrames).max() ?? 0)) " +
             "tail=\(text(levels.suffix(Self.edgeFrames).max() ?? 0))"
+    }
+
+    /// Every frame's level in order, two digits a frame: how many dB it is below full scale, with
+    /// 99 for anything quieter. `nil` before the first complete frame.
+    var envelope: String? {
+        guard levels.isEmpty == false else { return nil }
+        return levels.map { level in
+            let attenuation = level > 0 ? (-20 * log10(Double(level))).rounded() : 99
+            return String(format: "%02d", Int(min(99, max(0, attenuation))))
+        }.joined()
     }
 }

@@ -131,6 +131,12 @@ struct R2T2StreamPolicy: Sendable {
 }
 
 actor R2T2StreamSession {
+    /// The text there was once the recording had been decoded up to `samples`.
+    struct Progress: Equatable, Sendable {
+        let samples: Int
+        let characters: Int
+    }
+
     /// One decode of the first `count` samples of the uncommitted audio.
     private struct Work {
         enum Kind {
@@ -159,6 +165,10 @@ actor R2T2StreamSession {
     private var samples: [Float] = []
     private var voice = StreamingVoiceActivity()
     private var levels = FrameLevelStatistics()
+    /// How far into the recording each decode reached and how much text there was by then, for
+    /// the debug log: where in a dictation its words are, without the words.
+    private(set) var progress: [Progress] = []
+    private var committedSamples = 0
     private var completed: [String] = []
     /// The newest decode of the uncommitted audio's first `count` samples.
     private var cached: (count: Int, text: String, atPause: Bool)?
@@ -251,8 +261,14 @@ actor R2T2StreamSession {
                 "finish=\((clock.now - started).wholeMilliseconds)ms quiet=\(quiet)s\(blocked) " +
                 "decodes=\(decodeCount) decodeTime=\(decodeTime.wholeMilliseconds)ms"
         )
-        if let summary = levels.summary { AppLogger.log("R2T2: levels \(summary)") }
-        return R2T2SegmentDecoder.join(completed + [tail])
+        let result = R2T2SegmentDecoder.join(completed + [tail])
+        record(samples: committedSamples + tailSamples, characters: result.count)
+        if let summary = levels.summary, let envelope = levels.envelope {
+            AppLogger.log("R2T2: levels \(summary)")
+            AppLogger.log("R2T2: envelope \(envelope)")
+        }
+        AppLogger.log("R2T2: progress " + progress.map { "\(Self.seconds($0.samples))s=\($0.characters)" }.joined(separator: " "))
+        return result
     }
 
     func cancel() {
@@ -295,6 +311,7 @@ actor R2T2StreamSession {
 
     private func commit(_ text: String, count: Int) {
         completed.append(text)
+        committedSamples += count
         samples.removeFirst(count)
         voice.reset(with: samples)
         cached = nil
@@ -367,11 +384,17 @@ actor R2T2StreamSession {
                 cached = (work.count, text, work.kind == .pause)
                 commitPauseIfSpeechResumed()
             }
-            if !isFinishing {
-                onPreview(R2T2SegmentDecoder.join(completed + (cached.map { [$0.text] } ?? [])))
-            }
+            let text = R2T2SegmentDecoder.join(completed + (cached.map { [$0.text] } ?? []))
+            record(samples: committedSamples + (cached?.count ?? 0), characters: text.count)
+            if !isFinishing { onPreview(text) }
         }
         if !isFinishing { scheduleIfNeeded() }
+    }
+
+    private func record(samples: Int, characters: Int) {
+        // Stop can reuse a decode that already reached the end of the recording.
+        guard progress.last?.samples != samples else { return }
+        progress.append(Progress(samples: samples, characters: characters))
     }
 
     private func failed(_ error: Error) {

@@ -9,6 +9,7 @@ struct FrameLevelStatisticsTests {
         var levels = FrameLevelStatistics()
         levels.append([Float](repeating: 0.1, count: Self.frame - 1))
         #expect(levels.summary == nil)
+        #expect(levels.envelope == nil)
     }
 
     @Test
@@ -24,5 +25,15 @@ struct FrameLevelStatisticsTests {
         }
         #expect(levels.summary == "frames=10 min=0.0000 p10=0.0000 p25=0.0000 p50=0.0100 p75=0.1000 "
             + "p90=0.1000 max=0.1000 voiced=30% head=0.1000 tail=0.0000")
+        // 0.1 is 20 dB below full scale and 0.01 is 40 dB below; silence is off the scale.
+        #expect(levels.envelope == "202020" + "40404040" + "999999")
+    }
+
+    @Test
+    func theEnvelopeStaysTwoDigitsAFrameAtBothEndsOfTheScale() {
+        var levels = FrameLevelStatistics()
+        levels.append([Float](repeating: 1, count: Self.frame))
+        levels.append([Float](repeating: 0.000_001, count: Self.frame))
+        #expect(levels.envelope == "0099")
     }
 }
