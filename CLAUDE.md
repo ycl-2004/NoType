@@ -64,7 +64,9 @@ Sources/Typeless/
 
 停顿时先解码（[ADR-015](docs/decisions/015-decode-at-pauses.md)）不启用：回放里松手后的等待能减半，但能量阈值
 在内置麦克风上听不到正常音量的语音，会把停顿之后的话丢掉。机制留在 `R2T2StreamPolicy.decodingAtPauses`，
-只有回放测量和测试使用。重新启用前，先用调试日志的 `R2T2: levels` 把人声判断在真实麦克风上校准。
+只有回放测量和测试使用。重新启用要按 ADR-015「重新启用的条件」的三步来。开发机上装的是 `stream-stop-latency`
+分支的构建，2026-12-14 起在调试日志里收集真实听写的 `R2T2: levels`、`envelope`、`progress`（日志保留 5 天、
+上限 2 MiB）；下一步是第 1 步，用这些记录离线回放新的人声判断。
 
 改 R2T2 提示词或热词格式时，按[四组对照](outputs/notype-asr-benchmark.md)复核。
 热词来自 `~/Library/Application Support/NoType/hotwords.txt`（ADR-013），个人录音在
