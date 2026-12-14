@@ -6,6 +6,29 @@ enum AudioSamplesLoader {
     static let sampleRate = 16_000
 
     static func loadSamplesTrimmingTrailingSilence(for clip: RecordedAudioClip) throws -> [Float] {
+        let samples = try loadSamples(for: clip)
+        guard samples.isEmpty == false else { return samples }
+
+        let vad = AudioEnergyVAD()
+        guard let keptCount = TrailingSilenceTrimmer.trimmedSampleCount(
+            voiceActivity: vad.voiceActivity(in: samples),
+            totalSamples: samples.count,
+            samplesPerFrame: vad.frameLengthSamples,
+            sampleRate: sampleRate
+        ) else {
+            return samples
+        }
+
+        let removedSeconds = Double(samples.count - keptCount) / Double(sampleRate)
+        AppLogger.log(
+            "AudioSamplesLoader: trimmed \(String(format: "%.2f", removedSeconds))s of trailing silence, " +
+                "transcribing \(String(format: "%.2f", Double(keptCount) / Double(sampleRate)))s"
+        )
+        return Array(samples.prefix(keptCount))
+    }
+
+    /// The whole recording, silent tail included.
+    static func loadSamples(for clip: RecordedAudioClip) throws -> [Float] {
         let audioFile = try AVAudioFile(
             forReading: clip.fileURL,
             commonFormat: .pcmFormatFloat32,
@@ -35,32 +58,14 @@ enum AudioSamplesLoader {
             throw TranscriptionError.failed("Could not read floating-point audio samples.")
         }
 
-        let samples = Array(UnsafeBufferPointer(
+        return Array(UnsafeBufferPointer(
             start: channelData[0],
             count: Int(buffer.frameLength)
         ))
-        guard samples.isEmpty == false else { return samples }
-
-        let vad = AudioEnergyVAD()
-        guard let keptCount = TrailingSilenceTrimmer.trimmedSampleCount(
-            voiceActivity: vad.voiceActivity(in: samples),
-            totalSamples: samples.count,
-            samplesPerFrame: vad.frameLengthSamples,
-            sampleRate: sampleRate
-        ) else {
-            return samples
-        }
-
-        let removedSeconds = Double(samples.count - keptCount) / Double(sampleRate)
-        AppLogger.log(
-            "AudioSamplesLoader: trimmed \(String(format: "%.2f", removedSeconds))s of trailing silence, " +
-                "transcribing \(String(format: "%.2f", Double(keptCount) / Double(sampleRate)))s"
-        )
-        return Array(samples.prefix(keptCount))
     }
 }
 
-/// Small energy VAD used only to trim a long silent tail before offline decoding.
+/// Small energy VAD that trims a silent tail, picks split points, and finds pauses while streaming.
 /// The threshold and 100 ms frame match the previous local implementation's behavior.
 struct AudioEnergyVAD {
     let frameLengthSamples = 1_600
@@ -73,13 +78,17 @@ struct AudioEnergyVAD {
         return (0..<frameCount).map { frameIndex in
             let start = frameIndex * frameLengthSamples
             let end = min(start + frameLengthSamples, waveform.count)
-            let frame = waveform[start..<end]
-            guard frame.isEmpty == false else { return false }
-
-            let meanSquare = frame.reduce(Float.zero) { partial, sample in
-                partial + (sample * sample)
-            } / Float(frame.count)
-            return meanSquare.squareRoot() > energyThreshold
+            return isVoiced(waveform[start..<end])
         }
+    }
+
+    /// The decision for one frame, so audio that is still arriving is judged by the same rule.
+    func isVoiced(_ frame: ArraySlice<Float>) -> Bool {
+        guard frame.isEmpty == false else { return false }
+
+        let meanSquare = frame.reduce(Float.zero) { partial, sample in
+            partial + (sample * sample)
+        } / Float(frame.count)
+        return meanSquare.squareRoot() > energyThreshold
     }
 }

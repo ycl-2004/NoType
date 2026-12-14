@@ -33,7 +33,8 @@ enum R2T2Prompt {
 ///
 /// llama.cpp currently gives NoType the Q4_K_M text model plus the Q8_0 audio projector, but does
 /// not expose the R2T2/vLLM streaming-state API. While that native state API is pending, the engine
-/// decodes bounded segments and reuses completed segments; only the current tail is previewed.
+/// decodes bounded segments and reuses completed segments; the current tail is decoded at pauses
+/// and for previews (`R2T2StreamPolicy`).
 /// This keeps the product contract correct — no live insertion and one final output pipeline — and
 /// leaves the runtime behind a small protocol so true stateful decoding can replace it later.
 @MainActor
@@ -267,7 +268,8 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
     }
 }
 
-private final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
+/// Not private, so the opt-in replay measurement can drive stream sessions with the real model.
+final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
     private static let backendInitialized: Void = {
         llama_backend_init()
     }()

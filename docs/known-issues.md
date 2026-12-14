@@ -15,7 +15,9 @@ of padding and only acting when at least 1.0s would be removed. Verified on a 34
 ending in 6s of silence: 5.50s trimmed, 28.8s transcribed, same transcript, and the clip stayed
 inside one 30s window instead of spilling into a second. The 30s-window argument was Whisper's;
 under R2T2 the saving is simply the decode time the silent tail would have cost. Only R2T2's
-non-streaming path trims: a streamed dictation, the normal case, decodes its silent tail.
+non-streaming path trims this way. A streamed dictation, the normal case, gets there differently:
+the audio is decoded once the speaker has been silent for 0.5s, and that text is the result at stop
+when nothing but silence followed ([ADR-015](decisions/015-decode-at-pauses.md)).
 
 Three deliberate limits remain:
 
@@ -31,10 +33,16 @@ Three deliberate limits remain:
 anywhere; such a clip is still decoded, and the sign-off hallucination is caught downstream by
 post-processing rather than prevented.
 
-**The same detector now also picks split points.** `AudioChunker` reuses `AudioEnergyVAD` to find
-where to cut a long recording, so the 0.02 threshold above governs both trimming and splitting. A
-threshold that treats a noisy room as speech would produce hard cuts at the chunk limit instead of
-cuts at pauses — degraded, but not lost audio.
+**The same detector now also picks split points and finds pauses.** `AudioChunker` reuses
+`AudioEnergyVAD` to find where to cut a long recording, and a streaming session uses it to find the
+pauses it decodes at, so the 0.02 threshold above governs trimming, splitting and pause decoding. A
+threshold that treats a noisy room as speech finds no pauses: hard cuts at the chunk limit and a
+full decode at stop — slower, but no lost audio. The other direction is the one that loses words:
+speech after a decoded pause that stays under the threshold for its whole length is taken for
+silence and dropped at stop. On the five reference recordings the quietest tenth of speech frames
+sits at 0.024–0.030, barely above the threshold, and the microphone path NoType records through
+has not been measured. Each stop logs which path it took (`R2T2: stop path=…`), and a stop that
+could not reuse a pause decode logs how much sound followed it (`voicedAfterCache`).
 
 ### 4. A transcript consisting only of a hallucination is still inserted
 
@@ -185,12 +193,15 @@ accepting a second model resident in memory. Alternatively warm it lazily on the
 
 ### 12. Segment cuts cost some punctuation
 
-Recordings over 24 seconds are decoded as independent segments (`AudioChunker`), so a segment
-cannot see the text that follows it. In an 86s dictation on 2026-11-26 all three cuts landed
-mid-sentence and each produced a full stop plus a stray space. `TranscriptSegmentJoiner` now turns a
-closing `。` at a cut into `，` and removes the space; a real sentence end at a cut becomes a comma.
-The 24s limit was measured on Qwen3-ASR 0.6B (ADR-008) and has not been measured on R2T2; a longer
-limit would mean fewer cuts.
+A dictation is decoded as independent segments, so a segment cannot see the text that follows it.
+A streamed dictation is cut at a pause of 0.5s once the segment is at least 6s long
+([ADR-015](decisions/015-decode-at-pauses.md)), and at the 24s limit (`AudioChunker`) when the
+speaker does not pause. In an 86s dictation on 2026-11-26 all three cuts landed mid-sentence and
+each produced a full stop plus a stray space. `TranscriptSegmentJoiner` now turns a closing `。` at
+a cut into `，` and removes the space; a real sentence end at a cut becomes a comma. Cutting at
+pauses makes this more frequent: a dictation of 10–24s used to be one decode with no cut at all,
+and a pause is more often a real sentence end than the 24s limit was.
+The 24s limit was measured on Qwen3-ASR 0.6B (ADR-008) and has not been measured on R2T2.
 
 ---
 

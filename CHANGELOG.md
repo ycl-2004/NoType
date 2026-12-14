@@ -2,6 +2,24 @@
 
 All notable user-facing changes to NoType are recorded here.
 
+## [Unreleased]
+
+### Changed
+
+- **R2T2 starts the final transcription at a pause instead of at stop.** Once you have been silent
+  for half a second, NoType transcribes what you have said so far. If you say nothing more, that
+  text is ready when you stop; if you carry on, the part before the pause is finished and stopping
+  only has the rest to do. Replaying five recordings and a 58 s dictation at microphone speed, the
+  wait after stop fell from 1.5 s to 0.85 s when stopping 0.3 s after the last word, and to 0.34 s
+  when stopping a second after it. A short dictation with no pause, stopped at once, waits as long
+  as before. A cut at a pause turns a closing `。` into `，`, as a cut at the 24 s limit already
+  did. See [ADR-015](docs/decisions/015-decode-at-pauses.md).
+
+### Added
+
+- The debug log records, for every dictation, how long stopping the recorder, transcribing and
+  inserting each took, and whether the transcript was already decoded when you stopped.
+
 ## [0.5.0] - 2026-11-26
 
 Release: [v0.5.0](https://github.com/ycl-2004/NoType/releases/tag/v0.5.0)

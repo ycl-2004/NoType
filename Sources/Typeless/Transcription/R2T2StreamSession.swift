@@ -89,29 +89,82 @@ final class R2T2AudioStream: Sendable {
     }
 }
 
+/// When a streaming session decodes while the user is still talking.
+///
+/// The wait after stop is the decode still owed at that moment. A pause is the one point where
+/// that decode can be done early without guessing what comes next: the audio up to the pause is
+/// complete. If speech continues, the decoded pause becomes a finished segment and stop owes only
+/// what came after it; if nothing follows, the decoded pause is the final text. See ADR-015.
+struct R2T2StreamPolicy: Sendable {
+    /// Silence after speech that starts a decode of the audio so far. The decode covers the speech
+    /// plus this much silence, which is the padding `TrailingSilenceTrimmer` keeps for a trailing
+    /// consonant below the energy threshold. `nil` decodes only at the segment limit and at stop.
+    var pauseDuration: TimeInterval?
+
+    /// A decoded pause shorter than this is not committed, so short stretches keep being decoded
+    /// together with what follows. Short segments are where the recognizer is least accurate.
+    var minimumSegmentDuration: TimeInterval
+
+    /// Speech heard after a decoded pause before that pause is committed. A shorter sound, such as
+    /// the key click of the stop shortcut, commits nothing and is decoded with everything before it.
+    var resumedSpeechDuration: TimeInterval
+
+    static let standard = R2T2StreamPolicy(
+        pauseDuration: TrailingSilenceTrimmer.keptPadding,
+        minimumSegmentDuration: 6,
+        resumedSpeechDuration: 0.3
+    )
+}
+
 actor R2T2StreamSession {
+    /// One decode of the first `count` samples of the uncommitted audio.
+    private struct Work {
+        enum Kind {
+            /// The audio outgrew the segment limit; the result is committed.
+            case segment
+            /// The speaker paused; the result is reused at stop or committed when speech resumes.
+            case pause
+            /// Display only, for the live transcript.
+            case preview
+        }
+
+        let count: Int
+        let kind: Kind
+        /// `generation` when the decode started. A commit moves the front of `samples`, so an
+        /// older decode describes offsets that no longer exist.
+        let generation: Int
+    }
+
     let language: DictationRecognitionLanguage
     let chineseScriptPreference: ChineseScriptPreference
     let hotwords: String
     private let runtime: any R2T2Runtime
+    private let policy: R2T2StreamPolicy
     private let previewsEnabled: Bool
     private let onPreview: @Sendable (String) -> Void
     private var samples: [Float] = []
+    private var voice = StreamingVoiceActivity()
     private var completed: [String] = []
-    private var cachedPreview: (count: Int, text: String)?
+    /// The newest decode of the uncommitted audio's first `count` samples.
+    private var cached: (count: Int, text: String, atPause: Bool)?
     private var lastPreviewCount = 0
+    /// The pause already handed to the decoder, so one pause is decoded once.
+    private var decodedPauseCount: Int?
     private var processingTask: Task<Void, Never>?
-    /// What the in-flight decode covers, so stop can tell whether its result is still useful.
-    private var processing: (count: Int, commitsSegment: Bool)?
+    private var processing: Work?
+    private var generation = 0
     private var isFinishing = false
     private var isCancelled = false
     private var partialFailed = false
+    private var decodeCount = 0
+    private var decodeTime: Duration = .zero
 
     init(
         runtime: any R2T2Runtime,
         language: DictationRecognitionLanguage,
         chineseScriptPreference: ChineseScriptPreference,
         hotwords: String = "",
+        policy: R2T2StreamPolicy = .standard,
         previewsEnabled: Bool = true,
         onPreview: @escaping @Sendable (String) -> Void = { _ in }
     ) {
@@ -119,6 +172,7 @@ actor R2T2StreamSession {
         self.language = language
         self.chineseScriptPreference = chineseScriptPreference
         self.hotwords = hotwords
+        self.policy = policy
         self.previewsEnabled = previewsEnabled
         self.onPreview = onPreview
     }
@@ -126,17 +180,26 @@ actor R2T2StreamSession {
     func append(_ newSamples: [Float]) {
         guard !isCancelled, !isFinishing, !newSamples.isEmpty else { return }
         samples.append(contentsOf: newSamples)
+        voice.update(with: samples)
+        commitPauseIfSpeechResumed()
         scheduleIfNeeded()
     }
 
     func finish() async throws -> String {
         guard !isCancelled else { throw CancellationError() }
         isFinishing = true
-        if let processingTask {
-            // Audio keeps arriving while a preview decodes, so a preview started before stop
-            // almost never covers the final sample count and would be decoded only to be thrown
-            // away. Cancel it so the final decode starts now. A segment commit is always kept.
-            if let processing, processing.commitsSegment == false, processing.count != samples.count {
+        let clock = ContinuousClock()
+        let started = clock.now
+        voice.flush(with: samples)
+        var path = "decoded"
+        if let processingTask, let processing {
+            // A decode that started before stop is kept only when its result is still usable: a
+            // segment commit always is, and so is one that covers all the speech there is. Any
+            // other would be decoded only to be thrown away, so cancel it and start the final
+            // decode now.
+            if processing.generation == generation, processing.kind == .segment || covers(processing.count) {
+                path = "awaited"
+            } else {
                 processingTask.cancel()
             }
             await processingTask.value
@@ -144,16 +207,34 @@ actor R2T2StreamSession {
         guard !isCancelled else { throw CancellationError() }
         defer {
             samples.removeAll(keepingCapacity: false)
-            cachedPreview = nil
+            cached = nil
             completed.removeAll()
         }
+        // A segment committed while waiting moved the front of the buffer.
+        voice.flush(with: samples)
+        let tailSamples = samples.count
+        let quiet = voice.speechEnd == nil ? "n/a" : Self.seconds(voice.trailingSilence)
+        var blocked = ""
         let tail: String
-        if let cachedPreview, cachedPreview.count == samples.count {
-            tail = cachedPreview.text
+        if let cached, covers(cached.count) {
+            tail = cached.text
+            if path != "awaited" { path = "reused" }
         } else {
+            if let cached {
+                blocked = " voicedAfterCache=\(Self.seconds(voice.voicedSamples(from: cached.count)))s"
+            }
+            path = "decoded"
+            let decodeStarted = clock.now
             tail = try await R2T2SegmentDecoder.transcribe(samples, runtime: runtime, language: language, hotwords: hotwords)
+            decodeCount += 1
+            decodeTime += clock.now - decodeStarted
         }
         guard !isCancelled else { throw CancellationError() }
+        AppLogger.log(
+            "R2T2: stop path=\(path) tail=\(Self.seconds(tailSamples))s segments=\(completed.count) " +
+                "finish=\((clock.now - started).wholeMilliseconds)ms quiet=\(quiet)s\(blocked) " +
+                "decodes=\(decodeCount) decodeTime=\(decodeTime.wholeMilliseconds)ms"
+        )
         return R2T2SegmentDecoder.join(completed + [tail])
     }
 
@@ -161,61 +242,137 @@ actor R2T2StreamSession {
         isCancelled = true
         processingTask?.cancel()
         samples.removeAll(keepingCapacity: false)
-        cachedPreview = nil
+        cached = nil
         completed.removeAll()
     }
 
+    /// Whether text decoded from the first `count` samples still stands for all the uncommitted
+    /// audio: nothing arrived after it, or all that arrived is silence beyond the padding kept
+    /// after speech. Audio the detector hears nothing in at all is never treated as covered.
+    private func covers(_ count: Int) -> Bool {
+        if count == samples.count { return true }
+        guard let pause = policy.pauseDuration, let speechEnd = voice.speechEnd else { return false }
+        return count >= speechEnd + Self.sampleCount(pause)
+    }
+
+    /// The end of a pause that is ready to decode and has not been decoded yet.
+    private func pendingPauseCount() -> Int? {
+        guard let pause = policy.pauseDuration, let speechEnd = voice.speechEnd else { return nil }
+        let pauseSamples = Self.sampleCount(pause)
+        guard voice.trailingSilence >= pauseSamples else { return nil }
+        let count = speechEnd + pauseSamples
+        return count == decodedPauseCount ? nil : count
+    }
+
+    /// Once the speaker continues past a decoded pause, that decode is final for its audio: the
+    /// recognizer never sees later audio when decoding a segment, so nothing said afterwards could
+    /// have changed it. An empty decode is not committed, because a segment that silently drops out
+    /// of the middle of a dictation is worse than decoding that audio again with what follows.
+    private func commitPauseIfSpeechResumed() {
+        guard let cached, cached.atPause, cached.text.isEmpty == false,
+              cached.count >= Self.sampleCount(policy.minimumSegmentDuration),
+              voice.voicedSamples(from: cached.count) >= Self.sampleCount(policy.resumedSpeechDuration)
+        else { return }
+        commit(cached.text, count: cached.count)
+    }
+
+    private func commit(_ text: String, count: Int) {
+        completed.append(text)
+        samples.removeFirst(count)
+        voice.reset(with: samples)
+        cached = nil
+        lastPreviewCount = 0
+        decodedPauseCount = nil
+        generation += 1
+    }
+
     private func scheduleIfNeeded() {
-        guard !isFinishing, !isCancelled, !partialFailed, processingTask == nil else { return }
+        guard !isFinishing, !isCancelled, !partialFailed else { return }
+        let pause = pendingPauseCount()
+        if let processing {
+            // A preview is display-only, while the pause decode is the one stop can reuse.
+            if processing.kind == .preview, pause != nil { processingTask?.cancel() }
+            return
+        }
         let maximum = R2T2SegmentDecoder.maximumSamples
-        let commitsSegment = samples.count > maximum
-        let count: Int
-        if commitsSegment {
+        let work: Work
+        if samples.count > maximum {
             // Inspect at most one window, even if inference has fallen behind the microphone.
             let window = Array(samples.prefix(maximum + 1))
-            count = R2T2SegmentDecoder.ranges(for: window)[0].count
+            work = Work(count: R2T2SegmentDecoder.ranges(for: window)[0].count, kind: .segment, generation: generation)
+        } else if let pause {
+            work = Work(count: pause, kind: .pause, generation: generation)
+            decodedPauseCount = pause
+            lastPreviewCount = pause
         } else {
             // Preserve the first 320 ms preview, then back off as the current segment grows.
             let interval = lastPreviewCount == 0
                 ? R2T2Paths.sampleRate * R2T2Paths.chunkDurationMilliseconds / 1_000
                 : max(2 * R2T2Paths.sampleRate, lastPreviewCount / 2)
-            guard previewsEnabled, samples.count - lastPreviewCount >= interval else { return }
-            count = samples.count
-            lastPreviewCount = count
+            // Silence since the last decode would only be decoded to show the same text again.
+            guard previewsEnabled, samples.count - lastPreviewCount >= interval,
+                  voice.voicedSamples(from: lastPreviewCount) > 0 else { return }
+            // The speaker may be pausing. A preview started now would still be running when the
+            // pause decode is due, and its audio encoding cannot be cancelled part-way; measured
+            // on an 8 s clip, that delayed the pause decode by about 0.5 s.
+            if policy.pauseDuration != nil, voice.trailingSilence > 0 { return }
+            work = Work(count: samples.count, kind: .preview, generation: generation)
+            lastPreviewCount = samples.count
         }
-        let snapshot = Array(samples.prefix(count))
-        processing = (count, commitsSegment)
+        let snapshot = Array(samples.prefix(work.count))
+        processing = work
         processingTask = Task { [runtime, language, hotwords] in
+            let clock = ContinuousClock()
+            let started = clock.now
             do {
                 let text = try await R2T2SegmentDecoder.transcribe(snapshot, runtime: runtime, language: language, hotwords: hotwords)
-                self.decoded(text, count: count, commitsSegment: commitsSegment)
+                self.decoded(text, work: work, took: clock.now - started)
             } catch {
-                self.processingTask = nil
-                self.processing = nil
-                if error is CancellationError, self.isFinishing || self.isCancelled { return }
-                self.partialFailed = true
-                if !self.isCancelled {
-                    AppLogger.log("R2T2: preview failed; finalization will retry the pending audio: \(error)")
-                }
+                self.failed(error)
             }
         }
     }
 
-    private func decoded(_ text: String, count: Int, commitsSegment: Bool) {
+    private func decoded(_ text: String, work: Work, took: Duration) {
         processingTask = nil
         processing = nil
+        decodeCount += 1
+        decodeTime += took
         guard !isCancelled else { return }
-        if commitsSegment {
-            completed.append(text)
-            samples.removeFirst(count)
-            cachedPreview = nil
-            lastPreviewCount = 0
-        } else {
-            cachedPreview = (count, text)
+        if work.generation == generation {
+            switch work.kind {
+            case .segment:
+                commit(text, count: work.count)
+            case .pause, .preview:
+                cached = (work.count, text, work.kind == .pause)
+                commitPauseIfSpeechResumed()
+            }
+            if !isFinishing {
+                onPreview(R2T2SegmentDecoder.join(completed + (cached.map { [$0.text] } ?? [])))
+            }
         }
-        if !isFinishing {
-            onPreview(R2T2SegmentDecoder.join(completed + (commitsSegment ? [] : [text])))
-            scheduleIfNeeded()
+        if !isFinishing { scheduleIfNeeded() }
+    }
+
+    private func failed(_ error: Error) {
+        processingTask = nil
+        processing = nil
+        if error is CancellationError {
+            // Cancelled by stop, by cancel(), or to let a pause decode go first. None is a failure.
+            if !isFinishing, !isCancelled { scheduleIfNeeded() }
+            return
         }
+        partialFailed = true
+        if !isCancelled {
+            AppLogger.log("R2T2: preview failed; finalization will retry the pending audio: \(error)")
+        }
+    }
+
+    private static func sampleCount(_ duration: TimeInterval) -> Int {
+        Int(duration * Double(R2T2Paths.sampleRate))
+    }
+
+    private static func seconds(_ sampleCount: Int) -> String {
+        String(format: "%.2f", Double(sampleCount) / Double(R2T2Paths.sampleRate))
     }
 }
