@@ -325,9 +325,12 @@ final class DictationCoordinator {
         appState.update(for: .transcribing)
         appState.setDebugMessage("Stopping recorder")
         AppLogger.log("stopDictation: stopping recorder")
+        let clock = ContinuousClock()
+        let stopRequested = clock.now
 
         do {
             let clip = try await audioRecorder.stopRecording()
+            let recorderStopped = clock.now
             // Runs on every exit from this scope, so a failed transcription cannot leak the audio.
             defer { clip.deleteFile() }
             AppLogger.log("stopDictation: clip recorded at \(clip.fileURL.path)")
@@ -370,6 +373,7 @@ final class DictationCoordinator {
                 finishCancelled()
                 return
             }
+            let transcribed = clock.now
             guard transcript.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
                 finishWithoutInserting(
                     statusText: "Nothing to insert",
@@ -382,6 +386,7 @@ final class DictationCoordinator {
             appState.update(for: .inserting)
             AppLogger.log("stopDictation: transcript length=\(transcript.text.count)")
             let insertOutcome = try insert(transcript.text)
+            let inserted = clock.now
             appState.update(for: .idle)
             appState.statusText = insertOutcome == .usedSelectedMode
                 ? appState.selectedSuccessStatusMode.statusText
@@ -394,6 +399,14 @@ final class DictationCoordinator {
             )
             appState.setDebugMessage(insertOutcome.debugMessage)
             AppLogger.log("stopDictation: transcript copied or inserted")
+            // The wait the user feels after stopping, split by stage.
+            AppLogger.log(
+                "stopDictation: timing audio=\(clip.duration.map { String(format: "%.2f", $0) } ?? "n/a")s " +
+                    "recorder=\((recorderStopped - stopRequested).wholeMilliseconds)ms " +
+                    "transcribe=\((transcribed - recorderStopped).wholeMilliseconds)ms " +
+                    "insert=\((inserted - transcribed).wholeMilliseconds)ms " +
+                    "total=\((inserted - stopRequested).wholeMilliseconds)ms"
+            )
         } catch let error as DictationError {
             activeStreamingEngine?.cancelStreaming()
             activeStreamingEngine = nil
