@@ -9,7 +9,7 @@ import Testing
 ///   once more joined into a single long dictation.
 /// - `NOTYPE_R2T2_REPLAY_OUT`: a file that receives one JSON line per replay.
 /// - `NOTYPE_R2T2_REPLAY_GAPS`: seconds between the last speech and stop (default `0.3,1.0`).
-/// - `NOTYPE_R2T2_REPLAY_SEGMENTS`: minimum segment durations to compare (default: the standard one).
+/// - `NOTYPE_R2T2_REPLAY_SEGMENTS`: minimum segment durations to compare (default: the one in `decodingAtPauses`).
 ///
 /// Uses the installed model, the user's hotword list, 中文优先 and 简体. It does not record a
 /// microphone, press keys, or touch the clipboard.
@@ -44,14 +44,10 @@ struct R2T2StreamReplayTests {
         try #require(recordings.isEmpty == false)
 
         let gaps = Self.numbers(environment["NOTYPE_R2T2_REPLAY_GAPS"]) ?? [0.3, 1.0]
-        let standard = R2T2StreamPolicy.standard
-        var policies = [(name: "whole-tail", policy: R2T2StreamPolicy(
-            pauseDuration: nil,
-            minimumSegmentDuration: standard.minimumSegmentDuration,
-            resumedSpeechDuration: standard.resumedSpeechDuration
-        ))]
-        for minimum in Self.numbers(environment["NOTYPE_R2T2_REPLAY_SEGMENTS"]) ?? [standard.minimumSegmentDuration] {
-            var policy = standard
+        let atPauses = R2T2StreamPolicy.decodingAtPauses
+        var policies = [(name: "whole-tail", policy: R2T2StreamPolicy.standard)]
+        for minimum in Self.numbers(environment["NOTYPE_R2T2_REPLAY_SEGMENTS"]) ?? [atPauses.minimumSegmentDuration] {
+            var policy = atPauses
             policy.minimumSegmentDuration = minimum
             policies.append((name: "pause-\(Int(minimum))s", policy: policy))
         }

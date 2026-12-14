@@ -94,7 +94,10 @@ final class R2T2AudioStream: Sendable {
 /// The wait after stop is the decode still owed at that moment. A pause is the one point where
 /// that decode can be done early without guessing what comes next: the audio up to the pause is
 /// complete. If speech continues, the decoded pause becomes a finished segment and stop owes only
-/// what came after it; if nothing follows, the decoded pause is the final text. See ADR-015.
+/// what came after it; if nothing follows, the decoded pause is the final text.
+///
+/// All of that rests on finding the pause. A pause that is really quiet speech discards whatever
+/// was said after it, which is why dictation does not decode at pauses. See ADR-015.
 struct R2T2StreamPolicy: Sendable {
     /// Silence after speech that starts a decode of the audio so far. The decode covers the speech
     /// plus this much silence, which is the padding `TrailingSilenceTrimmer` keeps for a trailing
@@ -109,11 +112,22 @@ struct R2T2StreamPolicy: Sendable {
     /// the key click of the stop shortcut, commits nothing and is decoded with everything before it.
     var resumedSpeechDuration: TimeInterval
 
-    static let standard = R2T2StreamPolicy(
+    /// Decoding at pauses, as measured in ADR-015. Only the replay measurement and the tests use
+    /// it: `AudioEnergyVAD` does not hear ordinary speech on the built-in microphone, so the pauses
+    /// it finds there are not pauses.
+    static let decodingAtPauses = R2T2StreamPolicy(
         pauseDuration: TrailingSilenceTrimmer.keptPadding,
         minimumSegmentDuration: 6,
         resumedSpeechDuration: 0.3
     )
+
+    /// What dictation uses: decode at the segment limit and at stop, and never drop audio on the
+    /// detector's word.
+    static let standard: R2T2StreamPolicy = {
+        var policy = decodingAtPauses
+        policy.pauseDuration = nil
+        return policy
+    }()
 }
 
 actor R2T2StreamSession {
@@ -144,6 +158,7 @@ actor R2T2StreamSession {
     private let onPreview: @Sendable (String) -> Void
     private var samples: [Float] = []
     private var voice = StreamingVoiceActivity()
+    private var levels = FrameLevelStatistics()
     private var completed: [String] = []
     /// The newest decode of the uncommitted audio's first `count` samples.
     private var cached: (count: Int, text: String, atPause: Bool)?
@@ -180,6 +195,7 @@ actor R2T2StreamSession {
     func append(_ newSamples: [Float]) {
         guard !isCancelled, !isFinishing, !newSamples.isEmpty else { return }
         samples.append(contentsOf: newSamples)
+        levels.append(newSamples)
         voice.update(with: samples)
         commitPauseIfSpeechResumed()
         scheduleIfNeeded()
@@ -220,7 +236,7 @@ actor R2T2StreamSession {
             tail = cached.text
             if path != "awaited" { path = "reused" }
         } else {
-            if let cached {
+            if let cached, cached.atPause {
                 blocked = " voicedAfterCache=\(Self.seconds(voice.voicedSamples(from: cached.count)))s"
             }
             path = "decoded"
@@ -235,6 +251,7 @@ actor R2T2StreamSession {
                 "finish=\((clock.now - started).wholeMilliseconds)ms quiet=\(quiet)s\(blocked) " +
                 "decodes=\(decodeCount) decodeTime=\(decodeTime.wholeMilliseconds)ms"
         )
+        if let summary = levels.summary { AppLogger.log("R2T2: levels \(summary)") }
         return R2T2SegmentDecoder.join(completed + [tail])
     }
 
@@ -309,13 +326,16 @@ actor R2T2StreamSession {
             let interval = lastPreviewCount == 0
                 ? R2T2Paths.sampleRate * R2T2Paths.chunkDurationMilliseconds / 1_000
                 : max(2 * R2T2Paths.sampleRate, lastPreviewCount / 2)
-            // Silence since the last decode would only be decoded to show the same text again.
-            guard previewsEnabled, samples.count - lastPreviewCount >= interval,
-                  voice.voicedSamples(from: lastPreviewCount) > 0 else { return }
-            // The speaker may be pausing. A preview started now would still be running when the
-            // pause decode is due, and its audio encoding cannot be cancelled part-way; measured
-            // on an 8 s clip, that delayed the pause decode by about 0.5 s.
-            if policy.pauseDuration != nil, voice.trailingSilence > 0 { return }
+            guard previewsEnabled, samples.count - lastPreviewCount >= interval else { return }
+            if policy.pauseDuration != nil {
+                // Silence since the last decode would only be decoded to show the same text again.
+                // And once the speaker may be pausing, a preview started now would still be running
+                // when the pause decode is due, and its audio encoding cannot be cancelled part-way;
+                // measured on an 8 s clip, that delayed the pause decode by about 0.5 s. Both lean
+                // on the detector, so neither applies without pause decoding: speech it cannot
+                // hear would freeze the live transcript.
+                guard voice.voicedSamples(from: lastPreviewCount) > 0, voice.trailingSilence == 0 else { return }
+            }
             work = Work(count: samples.count, kind: .preview, generation: generation)
             lastPreviewCount = samples.count
         }

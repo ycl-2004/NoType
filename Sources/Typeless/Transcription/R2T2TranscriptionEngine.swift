@@ -33,8 +33,7 @@ enum R2T2Prompt {
 ///
 /// llama.cpp currently gives NoType the Q4_K_M text model plus the Q8_0 audio projector, but does
 /// not expose the R2T2/vLLM streaming-state API. While that native state API is pending, the engine
-/// decodes bounded segments and reuses completed segments; the current tail is decoded at pauses
-/// and for previews (`R2T2StreamPolicy`).
+/// decodes bounded segments and reuses completed segments; only the current tail is previewed.
 /// This keeps the product contract correct — no live insertion and one final output pipeline — and
 /// leaves the runtime behind a small protocol so true stateful decoding can replace it later.
 @MainActor

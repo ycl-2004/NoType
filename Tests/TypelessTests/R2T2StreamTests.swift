@@ -97,7 +97,7 @@ struct R2T2StreamTests {
     func pauseDecodeIsTheFinalTextWhenOnlySilenceFollows() async throws {
         let runtime = SampleRecordingRuntime()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
-                                       chineseScriptPreference: .followModel, previewsEnabled: false)
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses, previewsEnabled: false)
         await session.append(StreamTestAudio.speech(seconds: 2))
         await session.append(StreamTestAudio.silence(seconds: 0.5))
         await session.append(StreamTestAudio.silence(seconds: 1))
@@ -112,7 +112,7 @@ struct R2T2StreamTests {
         let runtime = SampleRecordingRuntime()
         let preview = StreamTestSignal()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
-                                       chineseScriptPreference: .followModel, previewsEnabled: false,
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses, previewsEnabled: false,
                                        onPreview: { _ in Task { await preview.signal() } })
         await session.append(StreamTestAudio.speech(seconds: 2))
         await session.append(StreamTestAudio.silence(seconds: 0.6))
@@ -129,7 +129,7 @@ struct R2T2StreamTests {
         let runtime = SampleRecordingRuntime()
         let preview = StreamTestSignal()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
-                                       chineseScriptPreference: .followModel, previewsEnabled: false,
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses, previewsEnabled: false,
                                        onPreview: { _ in Task { await preview.signal() } })
         await session.append(StreamTestAudio.speech(seconds: 7))
         await session.append(StreamTestAudio.silence(seconds: 0.6))
@@ -146,7 +146,7 @@ struct R2T2StreamTests {
         let runtime = SampleRecordingRuntime()
         let preview = StreamTestSignal()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
-                                       chineseScriptPreference: .followModel, previewsEnabled: false,
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses, previewsEnabled: false,
                                        onPreview: { _ in Task { await preview.signal() } })
         await session.append(StreamTestAudio.speech(seconds: 7))
         await session.append(StreamTestAudio.silence(seconds: 0.6))
@@ -163,7 +163,7 @@ struct R2T2StreamTests {
         let runtime = EmptyFirstDecodeRuntime()
         let preview = StreamTestSignal()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
-                                       chineseScriptPreference: .followModel, previewsEnabled: false,
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses, previewsEnabled: false,
                                        onPreview: { _ in Task { await preview.signal() } })
         await session.append(StreamTestAudio.speech(seconds: 7))
         await session.append(StreamTestAudio.silence(seconds: 0.6))
@@ -179,7 +179,7 @@ struct R2T2StreamTests {
         let runtime = SlowFirstDecodeRuntime(firstDecode: .seconds(30))
         let preview = StreamTestSignal()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
-                                       chineseScriptPreference: .followModel,
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses,
                                        onPreview: { _ in Task { await preview.signal() } })
         await session.append(StreamTestAudio.speech(seconds: 1))
         await runtime.waitForFirstDecode()
@@ -199,7 +199,7 @@ struct R2T2StreamTests {
     func silenceAloneIsNeverPreviewed() async throws {
         let runtime = SampleRecordingRuntime()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
-                                       chineseScriptPreference: .followModel)
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses)
         for _ in 0..<30 { await session.append(StreamTestAudio.silence(seconds: 0.1)) }
         #expect(await runtime.seen.isEmpty)
         // The detector heard nothing, which is exactly when its judgement must not discard audio.
@@ -208,18 +208,50 @@ struct R2T2StreamTests {
     }
 
     @Test
-    func withoutPauseDecodingStopDecodesTheWholeTail() async throws {
+    func dictationDecodesTheWholeTailAtStop() async throws {
         let runtime = SampleRecordingRuntime()
-        let policy = R2T2StreamPolicy(pauseDuration: nil, minimumSegmentDuration: 6, resumedSpeechDuration: 0.3)
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
-                                       chineseScriptPreference: .followModel, policy: policy,
-                                       previewsEnabled: false)
+                                       chineseScriptPreference: .followModel, previewsEnabled: false)
         await session.append(StreamTestAudio.speech(seconds: 7))
         await session.append(StreamTestAudio.silence(seconds: 1))
         await session.append(StreamTestAudio.speech(seconds: 1))
         let result = try await session.finish()
         #expect(result == "144000")
         #expect(await runtime.seen.map(\.count) == [144_000])
+    }
+
+    /// The built-in microphone at a low input volume: the click of the shortcut is over the
+    /// detector's threshold and the speech after it is not.
+    @Test
+    func speechTheDetectorCannotHearIsPreviewedAndDecodedInFull() async throws {
+        let runtime = SampleRecordingRuntime()
+        let preview = StreamTestSignal()
+        let session = R2T2StreamSession(runtime: runtime, language: .mixed,
+                                       chineseScriptPreference: .followModel,
+                                       onPreview: { _ in Task { await preview.signal() } })
+        await session.append(StreamTestAudio.speech(seconds: 0.1))
+        await session.append(StreamTestAudio.quietSpeech(seconds: 0.9))
+        await preview.wait()
+        for _ in 0..<20 { await session.append(StreamTestAudio.quietSpeech(seconds: 0.1)) }
+        let result = try await session.finish()
+        #expect(result == "48000")
+        #expect(await runtime.seen.map(\.count) == [16_000, 48_000])
+    }
+
+    /// Why `decodingAtPauses` is not what dictation uses (ADR-015): the detector takes the quiet
+    /// speech for the silence after a pause, and stop returns the text decoded before it.
+    @Test
+    func pauseDecodingLosesSpeechTheDetectorCannotHear() async throws {
+        let runtime = SampleRecordingRuntime()
+        let session = R2T2StreamSession(runtime: runtime, language: .mixed,
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses,
+                                       previewsEnabled: false)
+        await session.append(StreamTestAudio.speech(seconds: 0.1))
+        for _ in 0..<29 { await session.append(StreamTestAudio.quietSpeech(seconds: 0.1)) }
+        let result = try await session.finish()
+        withKnownIssue("AudioEnergyVAD's fixed threshold is above quiet speech") {
+            #expect(result == "48000")
+        }
     }
 
     @Test
@@ -301,6 +333,11 @@ private enum StreamTestAudio {
     /// Loud enough for `AudioEnergyVAD` to hear as speech.
     static func speech(seconds: Double) -> [Float] {
         [Float](repeating: 0.1, count: Int(seconds * Double(R2T2Paths.sampleRate)))
+    }
+
+    /// Speech below `AudioEnergyVAD`'s threshold.
+    static func quietSpeech(seconds: Double) -> [Float] {
+        [Float](repeating: 0.01, count: Int(seconds * Double(R2T2Paths.sampleRate)))
     }
 
     static func silence(seconds: Double) -> [Float] {

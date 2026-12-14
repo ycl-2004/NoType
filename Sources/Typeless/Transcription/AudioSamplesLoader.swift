@@ -66,7 +66,8 @@ enum AudioSamplesLoader {
 }
 
 /// Small energy VAD that trims a silent tail, picks split points, and finds pauses while streaming.
-/// The threshold and 100 ms frame match the previous local implementation's behavior.
+/// The threshold and 100 ms frame match the previous local implementation's behavior. The threshold
+/// is above ordinary speech on the built-in microphone at a low input volume (known issue 2).
 struct AudioEnergyVAD {
     let frameLengthSamples = 1_600
     let energyThreshold: Float = 0.02
@@ -84,11 +85,16 @@ struct AudioEnergyVAD {
 
     /// The decision for one frame, so audio that is still arriving is judged by the same rule.
     func isVoiced(_ frame: ArraySlice<Float>) -> Bool {
-        guard frame.isEmpty == false else { return false }
+        level(of: frame) > energyThreshold
+    }
+
+    /// What the threshold is compared with: the root mean square of the frame's samples.
+    func level(of frame: ArraySlice<Float>) -> Float {
+        guard frame.isEmpty == false else { return 0 }
 
         let meanSquare = frame.reduce(Float.zero) { partial, sample in
             partial + (sample * sample)
         } / Float(frame.count)
-        return meanSquare.squareRoot() > energyThreshold
+        return meanSquare.squareRoot()
     }
 }

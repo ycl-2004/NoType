@@ -20,9 +20,7 @@ swift test           # 全量测试，约 1 秒
 
 - **R2T2 Streaming**（默认，唯一的本地模型。Confucius4-R2T2 Q4_K_M GGUF + Q8_0 投影器，
   llama.cpp + Metal）：有道在 Qwen3-ASR-1.7B 上训练的流式模型。边录边转，文字只进内部
-  缓冲，松手后走同一个插入流程。说话停顿满 0.5 秒就先解码：之后接着说且已满 6 秒就定稿
-  成一段，之后只有静音就在松手时直接用；不停顿时到 24 秒强制切段。见 ADR-010、ADR-011、
-  ADR-012、ADR-015。
+  缓冲，松手后走同一个插入流程；录音超过 24 秒按停顿切段。见 ADR-010、ADR-011、ADR-012。
 - **macOS Speech**（`SpeechTranscriber`，需 macOS 26）：单语言更快、不用下载，但**一个实例
   只能绑一个 locale，无法检测语言**（SDK 硬限制，见 ADR-004）。
 - **`Auto (中英混说)` 和 macOS 15 上的所有模式都走 R2T2**，且照样流式。Qwen3-ASR 和
@@ -64,8 +62,9 @@ Sources/Typeless/
 新安装默认识别模式是 Auto（中英混说）。日常体验可接受，[Auto 空转写](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
 只记录，暂不修复或改默认设置。[Cohere Transcribe 2 完整版](outputs/notype-asr-benchmark.md#cohere-transcribe-2-完整版)与[Fun-ASR-Nano-2512 / GLM-ASR-Nano-2512](outputs/notype-asr-benchmark.md#fun-asr-nano-2512-与-glm-asr-nano-2512-对照)的离线实测仅供对照，均未接入 NoType。
 
-停顿时先解码（[ADR-015](docs/decisions/015-decode-at-pauses.md)）处于试行：回放测量已做，实际麦克风下的
-静音判断和停止快捷键按键声的影响，还没有用真实听写的日志验证。改流式调度时按 ADR-015 的回放测量复核。
+停顿时先解码（[ADR-015](docs/decisions/015-decode-at-pauses.md)）不启用：回放里松手后的等待能减半，但能量阈值
+在内置麦克风上听不到正常音量的语音，会把停顿之后的话丢掉。机制留在 `R2T2StreamPolicy.decodingAtPauses`，
+只有回放测量和测试使用。重新启用前，先用调试日志的 `R2T2: levels` 把人声判断在真实麦克风上校准。
 
 改 R2T2 提示词或热词格式时，按[四组对照](outputs/notype-asr-benchmark.md)复核。
 热词来自 `~/Library/Application Support/NoType/hotwords.txt`（ADR-013），个人录音在
