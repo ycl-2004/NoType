@@ -109,6 +109,14 @@ defaults delete local.yichenlin.noType shadowsPauseDecoding            # 关
 NOTYPE_R2T2_LOG_REPLAY="$TMPDIR/notype-debug.log" swift test --filter R2T2DictationLogReplayTests
 ```
 
+同一份日志也能估松手后的等待：音频按说话的节奏送进去，识别器换成按日志里的解码耗时等待的替身，`NOTYPE_R2T2_LOG_REPLAY_WAIT` 是回放加速的倍数。
+
+```sh
+NOTYPE_R2T2_LOG_REPLAY="$TMPDIR/notype-debug.log" NOTYPE_R2T2_LOG_REPLAY_WAIT=10 swift test --filter estimatesTheWaitAfterStopInLoggedDictations
+```
+
+2026-12-15 日志里的 41 次听写，松手后的平均等待：整段解码估 1.9 秒（日志实际记录的是 1.7 秒），停顿时先解码估 1.3 秒。21 次快 0.2 秒以上，19 次相差不到 0.2 秒，1 次慢 0.9 秒（一段 49 秒的听写）。这是估算，不是测量：解码耗时取日志的直线拟合（每次 0.43 秒加每秒音频 0.10 秒），单次听写的估值和实际记录能差出 2 秒；它也不看文字对不对。
+
 ## 启用的条件
 
 按顺序满足，前一条不过就不做后一条：
