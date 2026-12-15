@@ -6,8 +6,9 @@ struct VoiceOverlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let capsuleHeight: CGFloat = 36
-    /// Long live transcripts are cut at the start, so the newest words stay visible.
-    static let maximumCapsuleWidth: CGFloat = 440
+    /// Room for the waveform and about 17 full-width characters: enough to see that the newest words
+    /// were heard, without a bar of text across the screen.
+    static let maximumCapsuleWidth: CGFloat = 300
     /// The capsule draws its own shadow, so the transparent panel leaves room for it.
     static let shadowMargin: CGFloat = 12
     static let size = CGSize(
@@ -21,21 +22,18 @@ struct VoiceOverlayView: View {
         return Color(red: 0.24, green: 0.60, blue: 1)
     }
 
-    /// While recording, the moving waveform already says "listening"; a text label beside it only
-    /// repeated that. The capsule shows the waveform alone, or the waveform and the live text.
-    private var visibleText: String? {
-        guard status == .recording else { return status.text }
-        return appState.showsLiveTranscript ? appState.liveTranscriptPreview : nil
-    }
-
     var body: some View {
         HStack(spacing: 10) {
             indicator
-            if let visibleText {
-                Text(visibleText)
-                    .font(.system(size: 13, weight: status == .recording ? .regular : .semibold))
+            // While recording, the moving waveform already says "listening"; a text label beside it
+            // only repeated that. The capsule shows the waveform alone, or the waveform and the live
+            // text.
+            if status != .recording {
+                Text(status.text)
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
-                    .truncationMode(.head)
+            } else if appState.showsLiveTranscript, let text = appState.liveTranscriptPreview {
+                LiveTranscriptText(text: text)
             }
         }
         .padding(.horizontal, 16)
@@ -51,7 +49,7 @@ struct VoiceOverlayView: View {
         }
         .compositingGroup()
         .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
-        // Proposing the maximum width lets short content hug while long text truncates.
+        // Proposing the maximum width lets short content hug while long live text loses its start.
         .padding(Self.shadowMargin)
         .frame(width: Self.size.width, height: Self.size.height)
         .accessibilityElement(children: .ignore)
@@ -93,6 +91,52 @@ struct VoiceOverlayView: View {
         case .noSpeech: "mic.slash"
         case .cancelled: "xmark"
         default: "checkmark"
+        }
+    }
+}
+
+/// The newest words of what is being said, on one line. A new batch is typed out, and once the line
+/// is full the oldest words fade out at its leading edge.
+private struct LiveTranscriptText: View {
+    let text: String
+    @State private var shown = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// About three characters fade, so the line does not end in a hard cut or an ellipsis.
+    private static let fadeWidth: CGFloat = 36
+
+    var body: some View {
+        // The first that fits: the whole text, or else its end across all the room there is.
+        ViewThatFits(in: .horizontal) {
+            line
+            line
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+                .clipped()
+                .mask {
+                    HStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: Self.fadeWidth)
+                        Color.black
+                    }
+                }
+        }
+        .task(id: text) { await typeOut() }
+    }
+
+    private var line: some View {
+        Text(reduceMotion ? text : shown)
+            .font(.system(size: 13))
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    private func typeOut() async {
+        let reveal = LiveTranscriptReveal(shown: shown.count, total: text.count)
+        shown = String(text.prefix(reveal.start))
+        for count in reveal.counts {
+            // A newer batch cancels this one and carries on from what is on show.
+            do { try await Task.sleep(for: reveal.pause) } catch { return }
+            shown = String(text.prefix(count))
         }
     }
 }

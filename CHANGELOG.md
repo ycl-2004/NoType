@@ -15,6 +15,13 @@ All notable user-facing changes to NoType are recorded here.
   recording is decoded once more the way decoding at pauses would, and the debug log records whether
   the two texts agree, in counts only. What is inserted does not change. See ADR-015.
 
+### Changed
+
+- The voice overlay's live text is lighter. The capsule is at most 300 pt wide instead of 440,
+  about the newest 17 Chinese characters; older words fade out at its left edge instead of ending in
+  `…`; and each new batch of text is typed out over at most half a second instead of appearing at
+  once. With Reduce Motion on, a batch appears at once. What is inserted does not change.
+
 ## [0.5.0] - 2026-11-26
 
 Release: [v0.5.0](https://github.com/ycl-2004/NoType/releases/tag/v0.5.0)

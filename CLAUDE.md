@@ -67,8 +67,8 @@ Sources/Typeless/
 测试和影子模式使用。启用要按 ADR-015「启用的条件」的三步来：第 1 步（日志回放）已通过；第 2 步是影子模式，
 开关默认关、没有菜单项，命令在 ADR-015「决定」一节，打开后每次听写在调试日志多记一行 `R2T2: shadow`（日志保留
 5 天、上限 2 MiB）。开发机 `/Applications` 里装的是 `stream-stop-latency` 分支的构建，带影子模式，开关
-2026-12-15 起打开，在收集第 2 步的记录；上一版（2026-12-14 的构建，不含影子模式）备份在
-`dist/NoType-previous.app`。
+2026-12-15 起打开，在收集第 2 步的记录；同一构建还带收窄的实时字幕（ADR-009）。
+上一版（2026-12-15 的构建，带影子模式、440 pt 宽的旧字幕）备份在 `dist/NoType-previous.app`。
 
 超过 24 秒的听写切段仍用固定阈值找停顿，实测多数切在说话中间（[已知问题 #2](docs/known-issues.md#2-voice-activity-detection-is-only-used-to-trim-the-tail)），
 没有改。

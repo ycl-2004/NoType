@@ -13,11 +13,19 @@ must appear immediately, with no appearance-delay control.
 
 ## Decision
 
-Use a 36 pt high SwiftUI capsule that sizes itself to its content, up to 440 pt wide, hosted in a
+Use a 36 pt high SwiftUI capsule that sizes itself to its content, up to 300 pt wide, hosted in a
 transparent AppKit nonactivating NSPanel that leaves a margin for the capsule's own shadow. While
 recording, the capsule shows only the waveform, or the waveform and the newest live text when that
-preference is on; a status label beside the waveform only repeated it. Long live text is cut at the
-start so the newest words stay visible. Position the capsule 20 pt
+preference is on; a status label beside the waveform only repeated it.
+
+Live text keeps to one line of about 17 full-width characters. It is there to show that the newest
+words were heard, not to be read back, and a wider bar of text was heavy on screen. Once the line is
+full, the oldest words fade out at its leading edge. R2T2 delivers live text a batch at a time,
+seconds apart, so the characters a batch adds are typed out over at most half a second instead of
+appearing at once; this changes how the text arrives on screen, not when it is decoded. With Reduced
+Motion a batch appears at once.
+
+Position the capsule 20 pt
 above the starting screen's visible bottom edge, so a visible Dock is respected. Keep that screen
 for the session; recompute placement when display parameters change. The panel joins Spaces and
 full-screen apps, cannot become key or main, and passes mouse input through.

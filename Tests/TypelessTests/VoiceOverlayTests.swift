@@ -95,6 +95,38 @@ struct VoiceOverlayTests {
     }
 
     @Test
+    func aBatchOfLiveTextIsTypedOutWithinHalfASecond() {
+        // A few characters: one at a time, at the slowest pace.
+        let few = LiveTranscriptReveal(shown: 10, total: 13)
+        #expect(few.start == 10)
+        #expect(few.counts == [11, 12, 13])
+        #expect(few.pause == LiveTranscriptReveal.longestPause)
+
+        // An ordinary batch: one at a time, sharing out the whole duration.
+        let batch = LiveTranscriptReveal(shown: 10, total: 28)
+        #expect(batch.counts == Array(11...28))
+        // 500 ms does not divide evenly by 18; the steps fall short of it by less than a millisecond.
+        let total = batch.pause * batch.counts.count
+        #expect(total <= LiveTranscriptReveal.duration && total > LiveTranscriptReveal.duration - .milliseconds(1))
+
+        // A large batch: several characters a step, never longer than the duration.
+        let large = LiveTranscriptReveal(shown: 0, total: 100)
+        #expect(large.counts.count == LiveTranscriptReveal.mostSteps)
+        #expect(large.counts.last == 100)
+        #expect(zip(large.counts, large.counts.dropFirst()).allSatisfy { $0 < $1 })
+        #expect(large.pause * large.counts.count <= LiveTranscriptReveal.duration)
+    }
+
+    @Test
+    func rewrittenOrShorterLiveTextChangesAtOnce() {
+        // Same length or shorter: nothing to type out, and no more on show than the text has.
+        #expect(LiveTranscriptReveal(shown: 20, total: 20) == LiveTranscriptReveal(shown: 25, total: 20))
+        let shorter = LiveTranscriptReveal(shown: 50, total: 40)
+        #expect(shorter.start == 40)
+        #expect(shorter.counts.isEmpty)
+    }
+
+    @Test
     func liveTranscriptPreviewIsDisplayOnlyAndClearsOutsideRecording() {
         let state = makeOverlayState()
         state.update(for: .recording)
@@ -210,9 +242,13 @@ struct VoiceOverlayWindowTests {
             try png.write(to: directory.appendingPathComponent("\(name).png"))
         }
         try await capture("recording")
+        state.setLiveTranscript("最后这一句完整显示")
+        try await capture("recordingTypingOut")
+        // A batch is on show within `LiveTranscriptReveal.duration`.
+        try await Task.sleep(for: LiveTranscriptReveal.duration)
+        try await capture("recordingWithShortLiveTranscript")
         state.setLiveTranscript("我们现在先把这几个小问题改完，然后再看语义清洗要不要做，最后这一句应该完整显示在右边")
-        state.setVoiceOverlayStatus(.hidden)
-        state.setVoiceOverlayStatus(.recording)
+        try await Task.sleep(for: LiveTranscriptReveal.duration)
         try await capture("recordingWithLiveTranscript")
         for status in [VoiceOverlayStatus.transcribing, .inserted, .copied, .cancelled, .insertionFailed] {
             state.setVoiceOverlayStatus(status)
