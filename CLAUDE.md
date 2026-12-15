@@ -62,11 +62,16 @@ Sources/Typeless/
 新安装默认识别模式是 Auto（中英混说）。日常体验可接受，[Auto 空转写](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
 只记录，暂不修复或改默认设置。[Cohere Transcribe 2 完整版](outputs/notype-asr-benchmark.md#cohere-transcribe-2-完整版)与[Fun-ASR-Nano-2512 / GLM-ASR-Nano-2512](outputs/notype-asr-benchmark.md#fun-asr-nano-2512-与-glm-asr-nano-2512-对照)的离线实测仅供对照，均未接入 NoType。
 
-停顿时先解码（[ADR-015](docs/decisions/015-decode-at-pauses.md)）不启用：回放里松手后的等待能减半，但能量阈值
-在内置麦克风上听不到正常音量的语音，会把停顿之后的话丢掉。机制留在 `R2T2StreamPolicy.decodingAtPauses`，
-只有回放测量和测试使用。重新启用要按 ADR-015「重新启用的条件」的三步来。开发机上装的是 `stream-stop-latency`
-分支的构建，2026-12-14 起在调试日志里收集真实听写的 `R2T2: levels`、`envelope`、`progress`（日志保留 5 天、
-上限 2 MiB）；下一步是第 1 步，用这些记录离线回放新的人声判断。
+停顿时先解码（[ADR-015](docs/decisions/015-decode-at-pauses.md)）不启用：日常听写是整段解码，插入的文字不依赖
+人声判断。机制留在 `R2T2StreamPolicy.decodingAtPauses`，停顿由 `RoomNoiseGate` 按录音自己的底噪判断，回放测量、
+测试和影子模式使用。启用要按 ADR-015「启用的条件」的三步来：第 1 步（日志回放）已通过；第 2 步是影子模式，
+开关默认关、没有菜单项，命令在 ADR-015「决定」一节，打开后每次听写在调试日志多记一行 `R2T2: shadow`（日志保留
+5 天、上限 2 MiB）。开发机 `/Applications` 里装的是 `stream-stop-latency` 分支的构建，带影子模式，开关
+2026-12-15 起打开，在收集第 2 步的记录；上一版（2026-12-14 的构建，不含影子模式）备份在
+`dist/NoType-previous.app`。
+
+超过 24 秒的听写切段仍用固定阈值找停顿，实测多数切在说话中间（[已知问题 #2](docs/known-issues.md#2-voice-activity-detection-is-only-used-to-trim-the-tail)），
+没有改。
 
 改 R2T2 提示词或热词格式时，按[四组对照](outputs/notype-asr-benchmark.md)复核。
 热词来自 `~/Library/Application Support/NoType/hotwords.txt`（ADR-013），个人录音在

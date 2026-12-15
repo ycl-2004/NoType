@@ -1,50 +1,66 @@
-import Foundation
-
-/// Voice activity for audio that is still arriving: one `AudioEnergyVAD` decision per complete
-/// frame, kept as the buffer grows so a streaming session can find pauses without rescanning it
-/// on every chunk.
+/// Voice activity for audio that is still arriving: the frames of the current buffer, judged
+/// against the room noise of the whole recording.
+///
+/// Every frame is judged again whenever the noise floor moves, so an answer describes what is
+/// known now rather than what was known when the frame arrived. Before the floor is known every
+/// frame counts as speech.
 struct StreamingVoiceActivity {
     private let vad = AudioEnergyVAD()
-    private var frames: [Bool] = []
+    private var gate = RoomNoiseGate()
+    /// Each frame of the buffer, in decibels below full scale.
+    private var frames: [Int] = []
 
-    /// Classifies the frames `samples` has completed since the last call. `samples` is the whole
+    /// Measures the frames `samples` has completed since the last call. `samples` is the whole
     /// buffer the frames index into; a trailing partial frame waits for the rest of its audio.
     mutating func update(with samples: [Float]) {
         let length = vad.frameLengthSamples
         while (frames.count + 1) * length <= samples.count {
-            let start = frames.count * length
-            frames.append(vad.isVoiced(samples[start..<start + length]))
+            let decibels = decibels(ofFrame: frames.count, in: samples)
+            frames.append(decibels)
+            gate.hear(decibels)
         }
     }
 
-    /// Classifies everything, including a trailing partial frame. Only for a buffer that will not
+    /// Measures everything, including a trailing partial frame. Only for a buffer that will not
     /// grow again: the partial frame is judged on the audio it has.
     mutating func flush(with samples: [Float]) {
-        frames = vad.voiceActivity(in: samples)
+        let length = vad.frameLengthSamples
+        frames = (0..<(samples.count + length - 1) / length).map { decibels(ofFrame: $0, in: samples) }
     }
 
-    /// Starts over for a buffer whose front was removed.
+    /// Starts over for a buffer whose front was removed. What was learned about the room is kept:
+    /// it is the same room.
     mutating func reset(with samples: [Float]) {
-        frames.removeAll(keepingCapacity: true)
-        update(with: samples)
+        frames = (0..<samples.count / vad.frameLengthSamples).map { decibels(ofFrame: $0, in: samples) }
     }
 
-    /// The sample just past the last frame with speech in it, or `nil` before any speech.
+    /// Whether silence can be told from speech yet.
+    var knowsRoomNoise: Bool { gate.silenceFrom != nil }
+
+    /// The sample just past the last frame with speech in it, or `nil` when the buffer has none.
     var speechEnd: Int? {
-        frames.lastIndex(of: true).map { ($0 + 1) * vad.frameLengthSamples }
+        frames.lastIndex(where: gate.isSpeech).map { ($0 + 1) * vad.frameLengthSamples }
     }
 
-    /// Classified silence after the last speech, in samples. Zero before any speech.
+    /// Silence after the last speech, in samples. Zero when the buffer has no speech.
     var trailingSilence: Int {
-        guard let lastSpeech = frames.lastIndex(of: true) else { return 0 }
+        guard let lastSpeech = frames.lastIndex(where: gate.isSpeech) else { return 0 }
         return (frames.count - lastSpeech - 1) * vad.frameLengthSamples
     }
 
-    /// Samples in frames with speech that start at or after `sample`.
-    func voicedSamples(from sample: Int) -> Int {
+    /// Samples in frames with speech that start at or after `sample` and, when `end` is given,
+    /// before it.
+    func voicedSamples(from sample: Int, upTo end: Int? = nil) -> Int {
         let length = vad.frameLengthSamples
-        let firstFrame = (sample + length - 1) / length
-        guard firstFrame < frames.count else { return 0 }
-        return frames[firstFrame...].count(where: { $0 }) * length
+        let firstFrame = max(0, (sample + length - 1) / length)
+        let frameLimit = min(frames.count, end.map { ($0 + length - 1) / length } ?? frames.count)
+        guard firstFrame < frameLimit else { return 0 }
+        return frames[firstFrame..<frameLimit].count(where: gate.isSpeech) * length
+    }
+
+    private func decibels(ofFrame frame: Int, in samples: [Float]) -> Int {
+        let start = frame * vad.frameLengthSamples
+        let end = min(start + vad.frameLengthSamples, samples.count)
+        return RoomNoiseGate.decibelsBelowFullScale(vad.level(of: samples[start..<end]))
     }
 }

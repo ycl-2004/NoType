@@ -65,9 +65,10 @@ enum AudioSamplesLoader {
     }
 }
 
-/// Small energy VAD that trims a silent tail, picks split points, and finds pauses while streaming.
-/// The threshold and 100 ms frame match the previous local implementation's behavior. The threshold
-/// is above ordinary speech on the built-in microphone at a low input volume (known issue 2).
+/// Small energy VAD that trims a silent tail and picks split points. The threshold and 100 ms
+/// frame match the previous local implementation's behavior. The threshold is above ordinary speech
+/// on the built-in microphone at a low input volume (known issue 2). Pauses while streaming are
+/// found by `StreamingVoiceActivity`, which shares the frame and the level but not the threshold.
 struct AudioEnergyVAD {
     let frameLengthSamples = 1_600
     let energyThreshold: Float = 0.02

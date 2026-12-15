@@ -97,7 +97,8 @@ final class R2T2AudioStream: Sendable {
 /// what came after it; if nothing follows, the decoded pause is the final text.
 ///
 /// All of that rests on finding the pause. A pause that is really quiet speech discards whatever
-/// was said after it, which is why dictation does not decode at pauses. See ADR-015.
+/// was said after it, so dictation does not decode at pauses until `StreamingVoiceActivity` has
+/// been shown to find them in real dictations. See ADR-015.
 struct R2T2StreamPolicy: Sendable {
     /// Silence after speech that starts a decode of the audio so far. The decode covers the speech
     /// plus this much silence, which is the padding `TrailingSilenceTrimmer` keeps for a trailing
@@ -112,9 +113,8 @@ struct R2T2StreamPolicy: Sendable {
     /// the key click of the stop shortcut, commits nothing and is decoded with everything before it.
     var resumedSpeechDuration: TimeInterval
 
-    /// Decoding at pauses, as measured in ADR-015. Only the replay measurement and the tests use
-    /// it: `AudioEnergyVAD` does not hear ordinary speech on the built-in microphone, so the pauses
-    /// it finds there are not pauses.
+    /// Decoding at pauses, as measured in ADR-015. The replay measurement, the tests and
+    /// `R2T2PauseDecodingShadow` use it; dictation does not.
     static let decodingAtPauses = R2T2StreamPolicy(
         pauseDuration: TrailingSilenceTrimmer.keptPadding,
         minimumSegmentDuration: 6,
@@ -161,13 +161,20 @@ actor R2T2StreamSession {
     private let runtime: any R2T2Runtime
     private let policy: R2T2StreamPolicy
     private let previewsEnabled: Bool
+    private let logsDiagnostics: Bool
     private let onPreview: @Sendable (String) -> Void
     private var samples: [Float] = []
+    /// Every sample of the recording, kept only when a caller asked for it at `init`.
+    private var recording: [Float]?
     private var voice = StreamingVoiceActivity()
     private var levels = FrameLevelStatistics()
     /// How far into the recording each decode reached and how much text there was by then, for
     /// the debug log: where in a dictation its words are, without the words.
     private(set) var progress: [Progress] = []
+    /// Where the recording was cut into segments, in samples from its start.
+    private(set) var cuts: [Int] = []
+    /// How stop went, as the `R2T2: stop` log line words it. `nil` before `finish` returns.
+    private(set) var stopSummary: String?
     private var committedSamples = 0
     private var completed: [String] = []
     /// The newest decode of the uncommitted audio's first `count` samples.
@@ -191,6 +198,8 @@ actor R2T2StreamSession {
         hotwords: String = "",
         policy: R2T2StreamPolicy = .standard,
         previewsEnabled: Bool = true,
+        logsDiagnostics: Bool = true,
+        keepsRecording: Bool = false,
         onPreview: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.runtime = runtime
@@ -199,16 +208,31 @@ actor R2T2StreamSession {
         self.hotwords = hotwords
         self.policy = policy
         self.previewsEnabled = previewsEnabled
+        self.logsDiagnostics = logsDiagnostics
         self.onPreview = onPreview
+        recording = keepsRecording ? [] : nil
     }
 
     func append(_ newSamples: [Float]) {
         guard !isCancelled, !isFinishing, !newSamples.isEmpty else { return }
         samples.append(contentsOf: newSamples)
+        recording?.append(contentsOf: newSamples)
         levels.append(newSamples)
         voice.update(with: samples)
         commitPauseIfSpeechResumed()
         scheduleIfNeeded()
+    }
+
+    /// Waits for every decode the audio so far has asked for, so a finished recording can be
+    /// replayed faster than it was spoken and still be decoded at each of its pauses.
+    func settle() async {
+        while let processingTask { await processingTask.value }
+    }
+
+    /// The whole recording, handed over once. Empty unless the session was asked to keep it.
+    func takeRecording() -> [Float] {
+        defer { recording = nil }
+        return recording ?? []
     }
 
     func finish() async throws -> String {
@@ -239,7 +263,8 @@ actor R2T2StreamSession {
         // A segment committed while waiting moved the front of the buffer.
         voice.flush(with: samples)
         let tailSamples = samples.count
-        let quiet = voice.speechEnd == nil ? "n/a" : Self.seconds(voice.trailingSilence)
+        // `n/a` when the detector could not tell silence from speech, or heard no speech at all.
+        let quiet = voice.knowsRoomNoise && voice.speechEnd != nil ? Self.seconds(voice.trailingSilence) : "n/a"
         var blocked = ""
         let tail: String
         if let cached, covers(cached.count) {
@@ -256,13 +281,14 @@ actor R2T2StreamSession {
             decodeTime += clock.now - decodeStarted
         }
         guard !isCancelled else { throw CancellationError() }
-        AppLogger.log(
-            "R2T2: stop path=\(path) tail=\(Self.seconds(tailSamples))s segments=\(completed.count) " +
-                "finish=\((clock.now - started).wholeMilliseconds)ms quiet=\(quiet)s\(blocked) " +
-                "decodes=\(decodeCount) decodeTime=\(decodeTime.wholeMilliseconds)ms"
-        )
+        let summary = "path=\(path) tail=\(Self.seconds(tailSamples))s segments=\(completed.count) " +
+            "finish=\((clock.now - started).wholeMilliseconds)ms quiet=\(quiet)s\(blocked) " +
+            "decodes=\(decodeCount) decodeTime=\(decodeTime.wholeMilliseconds)ms"
+        stopSummary = summary
         let result = R2T2SegmentDecoder.join(completed + [tail])
         record(samples: committedSamples + tailSamples, characters: result.count)
+        guard logsDiagnostics else { return result }
+        AppLogger.log("R2T2: stop \(summary)")
         if let summary = levels.summary, let envelope = levels.envelope {
             AppLogger.log("R2T2: levels \(summary)")
             AppLogger.log("R2T2: envelope \(envelope)")
@@ -301,9 +327,15 @@ actor R2T2StreamSession {
     /// recognizer never sees later audio when decoding a segment, so nothing said afterwards could
     /// have changed it. An empty decode is not committed, because a segment that silently drops out
     /// of the middle of a dictation is worse than decoding that audio again with what follows.
+    ///
+    /// The noise floor may have moved since the pause was decoded, and what was within reach of a
+    /// louder floor can be speech by a quieter one. The cut is made only where there is still a
+    /// pause.
     private func commitPauseIfSpeechResumed() {
         guard let cached, cached.atPause, cached.text.isEmpty == false,
               cached.count >= Self.sampleCount(policy.minimumSegmentDuration),
+              let pause = policy.pauseDuration,
+              voice.voicedSamples(from: cached.count - Self.sampleCount(pause), upTo: cached.count) == 0,
               voice.voicedSamples(from: cached.count) >= Self.sampleCount(policy.resumedSpeechDuration)
         else { return }
         commit(cached.text, count: cached.count)
@@ -312,6 +344,7 @@ actor R2T2StreamSession {
     private func commit(_ text: String, count: Int) {
         completed.append(text)
         committedSamples += count
+        cuts.append(committedSamples)
         samples.removeFirst(count)
         voice.reset(with: samples)
         cached = nil
@@ -349,8 +382,8 @@ actor R2T2StreamSession {
                 // And once the speaker may be pausing, a preview started now would still be running
                 // when the pause decode is due, and its audio encoding cannot be cancelled part-way;
                 // measured on an 8 s clip, that delayed the pause decode by about 0.5 s. Both lean
-                // on the detector, so neither applies without pause decoding: speech it cannot
-                // hear would freeze the live transcript.
+                // on the detector, so neither applies without pause decoding: a detector that took
+                // speech for silence would freeze the live transcript.
                 guard voice.voicedSamples(from: lastPreviewCount) > 0, voice.trailingSilence == 0 else { return }
             }
             work = Work(count: samples.count, kind: .preview, generation: generation)

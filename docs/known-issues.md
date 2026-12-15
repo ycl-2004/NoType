@@ -36,21 +36,26 @@ Three deliberate limits remain:
 anywhere; such a clip is still decoded, and the sign-off hallucination is caught downstream by
 post-processing rather than prevented.
 
-**The same detector now also picks split points.** `AudioChunker` reuses `AudioEnergyVAD` to find
-where to cut a long recording, so the 0.02 threshold above governs both trimming and splitting. A
-threshold that treats a noisy room as speech would produce hard cuts at the chunk limit instead of
+**The same detector also picks split points.** `AudioChunker` reuses `AudioEnergyVAD` to find
+where to cut a recording over 24s, so the 0.02 threshold above governs both trimming and splitting.
+A threshold that treats a noisy room as speech would produce hard cuts at the chunk limit instead of
 cuts at pauses — degraded, but not lost audio. A threshold above the speech finds pauses that are
-not pauses, and a cut placed in one lands mid-word.
+not pauses, and a cut placed in one lands mid-word. That is what happens on the built-in
+microphone: in the debug logs of 2026-12-14 and 12-15, 9 of 31 dictations ran over 24s, and of the
+11 cuts recoverable from those logs 8 fell on frames more than 10 dB above the room noise, although
+every one of those search windows held a pause of at least 0.4s. With almost no frame over the
+threshold the whole window counts as one silent run, and its midpoint, 19.2s into the segment, is
+where the cut goes. No audio is lost; the words at the cut are decoded in two halves.
 
-**The threshold is why dictation does not decode at pauses.** Decoding at a pause and using that
-text at stop roughly halves the wait after stop in replay, and on the built-in microphone it drops
-whatever was said after the last loud frame ([ADR-015](decisions/015-decode-at-pauses.md)). Every
-streamed dictation logs where the threshold sat for it: `R2T2: levels` gives the spread of frame
-levels, the share of frames over the threshold, and the loudest frame in the first and last 0.3s,
-where the shortcut's key clicks land. `R2T2: envelope` gives the level of every frame, so another
-way of finding pauses can be tried against real dictations, and `R2T2: progress` gives how much
-text there was at each point of the recording. `R2T2: stop` gives `quiet=`, the silence the
-detector believed preceded stop, or `n/a` when it heard nothing in the whole recording.
+**Pauses while streaming are found differently.** `RoomNoiseGate` measures silence against the
+recording's own room noise instead of the 0.02 threshold. It decides nothing about what dictation
+inserts: decoding at pauses stays off until it has been checked on real dictations
+([ADR-015](decisions/015-decode-at-pauses.md)). Every streamed dictation logs what that check
+needs: `R2T2: levels` gives the spread of frame levels, the share of frames over 0.02, and the
+loudest frame in the first and last 0.3s, where the shortcut's key clicks land. `R2T2: envelope`
+gives the level of every frame, `R2T2: progress` how much text there was at each point of the
+recording, and `R2T2: stop` gives `quiet=`, the silence believed to precede stop, or `n/a` when
+silence could not be told from speech. Trimming and splitting do not use the gate.
 
 ### 4. A transcript consisting only of a hallucination is still inserted
 

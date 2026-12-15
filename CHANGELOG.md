@@ -10,6 +10,10 @@ All notable user-facing changes to NoType are recorded here.
   inserting each took, how loud each tenth of a second of the recording was, and how many
   characters had been transcribed by which point. None of it says what was said, and no audio is
   kept.
+- A developer switch, off by default and without a menu item
+  (`defaults write local.yichenlin.noType shadowsPauseDecoding -bool YES`): after each dictation its
+  recording is decoded once more the way decoding at pauses would, and the debug log records whether
+  the two texts agree, in counts only. What is inserted does not change. See ADR-015.
 
 ## [0.5.0] - 2026-11-26
 

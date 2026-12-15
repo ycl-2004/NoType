@@ -13,6 +13,7 @@ final class AppState: ObservableObject {
         static let showsLiveTranscript = "showsLiveTranscript"
         static let overlaySuccessDuration = "overlaySuccessDuration"
         static let overlayFailureDuration = "overlayFailureDuration"
+        static let shadowsPauseDecoding = "shadowsPauseDecoding"
     }
 
     private let userDefaults: UserDefaults
@@ -82,6 +83,12 @@ final class AppState: ObservableObject {
         }
     }
     var onChange: (() -> Void)?
+
+    /// A developer switch with no menu item, off unless set from a terminal:
+    /// `defaults write local.yichenlin.noType shadowsPauseDecoding -bool YES`. After each dictation
+    /// its recording is decoded a second time to measure decoding at pauses (ADR-015). Read per
+    /// dictation, so it applies without a restart.
+    var shadowsPauseDecoding: Bool { userDefaults.bool(forKey: DefaultsKey.shadowsPauseDecoding) }
 
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults

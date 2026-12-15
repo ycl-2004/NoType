@@ -50,6 +50,8 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
     private var runtime: (any R2T2Runtime)?
     private var loadingTask: Task<any R2T2Runtime, Error>?
     private var activeSession: R2T2AudioStream?
+    /// The replay of the last dictation through pause decoding, while it runs.
+    private var shadow: Task<Void, Never>?
     private let appState: AppState
     private let hotwordStore: HotwordStore
 
@@ -98,6 +100,10 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
             throw TranscriptionError.failed("R2T2 streaming session is already active")
         }
 
+        // The dictation that is starting needs the model more than a measurement of the last one.
+        shadow?.cancel()
+        shadow = nil
+
         let runtime = try await loadRuntime()
         let sessionID = UUID()
         let session = R2T2StreamSession(
@@ -106,6 +112,7 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
             chineseScriptPreference: chineseScriptPreference,
             hotwords: currentHotwords(),
             previewsEnabled: appState.showsVoiceOverlay && appState.showsLiveTranscript,
+            keepsRecording: appState.shadowsPauseDecoding,
             onPreview: { [weak self] text in
                 Task { @MainActor [weak self] in
                     guard let self, self.activeSession?.id == sessionID else { return }
@@ -124,6 +131,7 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
         }
         defer { activeSession = nil }
         let rawText = try await stream.finish()
+        startShadow(of: stream.session, dictation: rawText)
         let result = Self.makeTranscriptResult(
             rawText,
             language: stream.session.language,
@@ -136,6 +144,29 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
     func cancelStreaming() {
         activeSession?.cancel()
         activeSession = nil
+    }
+
+    /// Replays the dictation that just finished through pause decoding and logs how the two texts
+    /// compare. Does nothing unless the session kept its recording.
+    private func startShadow(of session: R2T2StreamSession, dictation: String) {
+        guard let runtime else { return }
+        // At the default priority: the sooner it is done, the less likely it is still holding the
+        // model when the next dictation starts.
+        shadow = Task.detached {
+            let recording = await session.takeRecording()
+            guard recording.isEmpty == false else { return }
+            do {
+                let report = try await R2T2PauseDecodingShadow.replay(
+                    recording, dictation: dictation, runtime: runtime,
+                    language: session.language, hotwords: session.hotwords
+                )
+                AppLogger.log("R2T2: shadow \(report.logLine)")
+            } catch is CancellationError {
+                AppLogger.log("R2T2: shadow cancelled by the next dictation")
+            } catch {
+                AppLogger.log("R2T2: shadow failed: \(error)")
+            }
+        }
     }
 
     func prewarm() async {

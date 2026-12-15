@@ -196,15 +196,53 @@ struct R2T2StreamTests {
     }
 
     @Test
-    func silenceAloneIsNeverPreviewed() async throws {
+    func silenceAfterAPauseIsNotPreviewed() async throws {
+        let runtime = SampleRecordingRuntime()
+        let preview = StreamTestSignal()
+        let session = R2T2StreamSession(runtime: runtime, language: .mixed,
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses,
+                                       onPreview: { _ in Task { await preview.signal() } })
+        await session.append(StreamTestAudio.speech(seconds: 1))
+        await preview.wait()
+        await session.append(StreamTestAudio.silence(seconds: 0.5))
+        // Long enough for another preview to be due, had there been anything new to show.
+        for _ in 0..<30 { await session.append(StreamTestAudio.silence(seconds: 0.1)) }
+        let result = try await session.finish()
+        #expect(result == "24000")
+        #expect(await runtime.seen.map(\.count) == [16_000, 24_000])
+    }
+
+    /// With nothing louder to compare it with, silence cannot be told from quiet speech, which is
+    /// exactly when the detector's judgement must not discard audio.
+    @Test
+    func aRecordingWithNoKnownRoomNoiseIsDecodedInFull() async throws {
         let runtime = SampleRecordingRuntime()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
-                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses)
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses,
+                                       previewsEnabled: false)
         for _ in 0..<30 { await session.append(StreamTestAudio.silence(seconds: 0.1)) }
-        #expect(await runtime.seen.isEmpty)
-        // The detector heard nothing, which is exactly when its judgement must not discard audio.
         let result = try await session.finish()
         #expect(result == "48000")
+        #expect(await runtime.seen.map(\.count) == [48_000])
+    }
+
+    /// A stretch that passed for a pause while the room seemed louder is speech once a quieter
+    /// stretch shows what the room really sounds like. Nothing is cut there.
+    @Test
+    func aPauseThatTurnsOutLouderThanTheRoomIsNotCutAt() async throws {
+        let runtime = SampleRecordingRuntime()
+        let preview = StreamTestSignal()
+        let session = R2T2StreamSession(runtime: runtime, language: .mixed,
+                                       chineseScriptPreference: .followModel, policy: .decodingAtPauses, previewsEnabled: false,
+                                       onPreview: { _ in Task { await preview.signal() } })
+        await session.append(StreamTestAudio.speech(seconds: 7))
+        await session.append(StreamTestAudio.level(0.004, seconds: 0.9))
+        await preview.wait()
+        await session.append(StreamTestAudio.level(0.000_5, seconds: 0.5))
+        let result = try await session.finish()
+        #expect(result == "134400")
+        #expect(await runtime.seen.map(\.count) == [120_000, 134_400])
+        #expect(await session.cuts.isEmpty)
     }
 
     @Test
@@ -235,10 +273,10 @@ struct R2T2StreamTests {
         #expect(progress[0].characters < progress[1].characters)
     }
 
-    /// The built-in microphone at a low input volume: the click of the shortcut is over the
-    /// detector's threshold and the speech after it is not.
+    /// The built-in microphone at a low input volume: the click of the shortcut is far louder
+    /// than the speech after it.
     @Test
-    func speechTheDetectorCannotHearIsPreviewedAndDecodedInFull() async throws {
+    func quietSpeechAfterALoudClickIsPreviewedAndDecodedInFull() async throws {
         let runtime = SampleRecordingRuntime()
         let preview = StreamTestSignal()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
@@ -253,10 +291,10 @@ struct R2T2StreamTests {
         #expect(await runtime.seen.map(\.count) == [16_000, 48_000])
     }
 
-    /// Why `decodingAtPauses` is not what dictation uses (ADR-015): the detector takes the quiet
-    /// speech for the silence after a pause, and stop returns the text decoded before it.
+    /// What a fixed threshold got wrong (ADR-015): it took the quiet speech after one loud frame
+    /// for the silence after a pause, and stop returned the text decoded before it.
     @Test
-    func pauseDecodingLosesSpeechTheDetectorCannotHear() async throws {
+    func pauseDecodingKeepsQuietSpeechAfterALoudClick() async throws {
         let runtime = SampleRecordingRuntime()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,
                                        chineseScriptPreference: .followModel, policy: .decodingAtPauses,
@@ -264,8 +302,22 @@ struct R2T2StreamTests {
         await session.append(StreamTestAudio.speech(seconds: 0.1))
         for _ in 0..<29 { await session.append(StreamTestAudio.quietSpeech(seconds: 0.1)) }
         let result = try await session.finish()
-        withKnownIssue("AudioEnergyVAD's fixed threshold is above quiet speech") {
-            #expect(result == "48000")
+        #expect(result == "48000")
+        #expect(await runtime.seen.map(\.count) == [48_000])
+    }
+
+    @Test
+    func aSessionKeepsItsRecordingOnlyWhenAsked() async throws {
+        let audio = StreamTestAudio.speech(seconds: 30)
+        for keeps in [false, true] {
+            let session = R2T2StreamSession(runtime: SampleRecordingRuntime(), language: .mixed,
+                                           chineseScriptPreference: .followModel, previewsEnabled: false,
+                                           keepsRecording: keeps)
+            await session.append(audio)
+            _ = try await session.finish()
+            // Segments are dropped from the buffer as they are committed; the recording is whole.
+            #expect(await session.takeRecording() == (keeps ? audio : []))
+            #expect(await session.takeRecording().isEmpty)
         }
     }
 
@@ -344,19 +396,17 @@ private actor SlowFirstDecodeRuntime: R2T2Runtime {
     }
 }
 
-private enum StreamTestAudio {
-    /// Loud enough for `AudioEnergyVAD` to hear as speech.
-    static func speech(seconds: Double) -> [Float] {
-        [Float](repeating: 0.1, count: Int(seconds * Double(R2T2Paths.sampleRate)))
-    }
+enum StreamTestAudio {
+    /// 20 dB below full scale.
+    static func speech(seconds: Double) -> [Float] { level(0.1, seconds: seconds) }
 
-    /// Speech below `AudioEnergyVAD`'s threshold.
-    static func quietSpeech(seconds: Double) -> [Float] {
-        [Float](repeating: 0.01, count: Int(seconds * Double(R2T2Paths.sampleRate)))
-    }
+    /// 20 dB softer than `speech`, as ordinary speech is on the built-in microphone.
+    static func quietSpeech(seconds: Double) -> [Float] { level(0.01, seconds: seconds) }
 
-    static func silence(seconds: Double) -> [Float] {
-        [Float](repeating: 0, count: Int(seconds * Double(R2T2Paths.sampleRate)))
+    static func silence(seconds: Double) -> [Float] { level(0, seconds: seconds) }
+
+    static func level(_ level: Float, seconds: Double) -> [Float] {
+        [Float](repeating: level, count: Int((seconds * Double(R2T2Paths.sampleRate)).rounded()))
     }
 }
 
