@@ -2,11 +2,9 @@
 
 ## Status
 
-Accepted, and the routing rule still stands unchanged: macOS Speech is bound to one locale, so mixed
-speech goes to the multilingual local model. Only the identity of that model changed — Whisper was
-replaced by Qwen3-ASR in [ADR-008](008-qwen3-asr-replaces-whisper.md). Read "Bundled Whisper" below
-as "the multilingual local engine". The measurements are from the Whisper era and have not been
-re-run against Qwen3-ASR.
+Accepted. macOS Speech recognizes one locale at a time, so mixed speech goes to
+[R2T2](012-r2t2-only-local-engine.md). The measurements and “Bundled Whisper” entries
+below describe the original implementation.
 
 ## Date
 

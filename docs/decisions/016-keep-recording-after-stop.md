@@ -29,12 +29,14 @@
 
 日志不存文字和录音，所以「丢的字就是这样丢的」是推断。按停止的按键声也会抬高结尾的音量，上面的比例只用来比较长短句。
 
+启用之后（2026-12-18 10:30 到 12-19 06:43，77 次听写），最后 0.1 秒还在说话音量的，5 秒以内的录音 19 次里 0 次，5 秒以上的 58 次里 3 次。YC 日常使用中短句基本没有再丢最后一个字（2026-12-19）。
+
 ## 代价
 
-松手后的等待最多多 0.3 秒。
+松手后的等待最多多 0.3 秒。5 秒以内的录音里 19 次有 16 次等满：短句没有停顿，底噪分不出来。
 
 ## 怎么看效果
 
-调试日志每次停止记一行 `AudioRecorder: kept recording …ms after stop, ended=…`：`quiet` 是听到静音结束，`limit` 是到了上限。`stopDictation: timing` 里的 `rest` 是同一段等待。
+补收音频时，调试日志记一行 `AudioRecorder: kept recording …ms after stop, ended=…`：`quiet` 是听到静音结束，`limit` 是到了上限。成功输出的 `stopDictation: timing` 中，`rest` 还包括停止预览的时间。
 
 `limit` 占多数而结尾仍然丢字，说明 0.3 秒不够；不再丢字但觉得慢，可以调小 `AudioRecorder.longestTail`。

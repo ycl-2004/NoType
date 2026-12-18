@@ -24,12 +24,12 @@ so it can take all three roles. SenseVoice was only ever a comparison engine.
 - Remove the Qwen3-ASR and SenseVoice engines, their installers, paths, tests and the sherpa-onnx
   package dependency. Keep macOS Speech: it is part of the system and needs no download.
 - R2T2 is the default engine and is no longer labelled experimental. The engine menu lists
-  `R2T2 Streaming` first and `macOS Speech (fast)` second, with no separate section.
+  `R2T2 Streaming` first and `macOS Speech` second, with no separate section.
 - `Auto`, and every mode on a Mac without macOS Speech, resolves to R2T2. The router streams
   whenever a dictation resolves to R2T2, so the macOS Speech + `Auto` fallback streams too.
 - Saved preferences `qwen3ASR`, `senseVoice` and `bundledWhisper` load as R2T2. Model folders the
   removed engines downloaded under `~/Documents/huggingface/models/k2-fsa/` are left in place;
-  Manage Downloaded Models no longer lists them.
+  the menu does not offer to delete them.
 - Keep `AudioChunker`'s 24-second limit, which was measured on Qwen3-ASR 0.6B and has not been
   measured on R2T2.
 

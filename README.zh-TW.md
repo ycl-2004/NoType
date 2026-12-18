@@ -37,13 +37,13 @@ NoType 目前提供兩個裝置端引擎，會在每次聽寫時選擇其中一�
 
 - **R2T2 Streaming** 是本機模型：網易有道以 Qwen3-ASR-1.7B 訓練的串流語音模型
   Confucius4-R2T2，以 Q4_K_M GGUF 加 Q8_0 音訊投影器，透過 llama.cpp 與 Metal 執行。它會自行
-  判斷說話語言，因此可以處理中英混說；而且邊說邊轉寫，停止前大部分工作已經完成。文字在你停止前
+  判斷說話語言，可以處理中英混說，也能在浮層顯示即時預覽。文字在你停止前
   只留在 NoType 的緩衝區，不會中途輸入到聚焦的欄位。模型只下載一次，放在
   `~/Documents/huggingface/models/mradermacher/Confucius4-R2T2-GGUF`。
-- **macOS Speech**（macOS 26 或更高版本）使用系統內建的裝置端辨識器。不需要下載，單一語言聽寫
-  更快；代價是一次只能辨識一種指定語言，所以 Auto 一律使用 R2T2。
+- **macOS Speech**（macOS 26 或更高版本）使用系統內建的裝置端辨識器。第一次使用時，系統可能需要下載語言資源。
+  一次只能辨識一種指定語言，所以 Auto 一律使用 R2T2。
 
-兩個引擎都不會把音訊傳到任何地方。NoType 沒有帳號，也沒有遠端轉寫 API。
+兩個引擎都不會把音訊傳到任何地方。NoType 沒有帳號，也沒有遠端轉寫 API。本文介紹開發版，下載版請見 [0.5.0 發佈說明](docs/releases/0.5.0.md)。
 
 ## 快速開始
 
@@ -53,7 +53,7 @@ NoType 目前提供兩個裝置端引擎，會在每次聽寫時選擇其中一�
 
 接著把游標放進任意文字欄位，連按兩下 **Command** 開始。再連按兩下即可停止、轉寫並插入結果。
 
-R2T2 是預設引擎。第一次啟動時，NoType 會把約 1.5 GB 的模型與投影器下載到共用的 Hugging Face 資料夾，並用發佈者的 SHA-256 校驗；之後的啟動直接沿用。macOS Speech 會在第一次使用某種語言時下載系統語言模型，通常只需幾秒。開啟 **NoType → 診斷**，即可看到 **Speech Model: Preparing**、**Ready** 或 **Failed**，不必讀除錯日誌。下載的模型由不同 NoType 版本共用，替換 App 時仍會保留。日後不需要時，可用 **Engine → Manage Downloaded Models** 移除。
+R2T2 是預設引擎。第一次啟動時，NoType 會把約 1.5 GB 的模型與投影器下載到共用的 Hugging Face 資料夾，並用發佈者的 SHA-256 校驗；之後的啟動直接沿用。macOS Speech 會在第一次使用某種語言時下載系統語言模型，通常只需幾秒。這段期間選單第一行會顯示 **Preparing model…**，在 **Advanced → Speech Model** 可看到 **Preparing**、**Ready** 或 **Failed**，不必讀除錯日誌。下載的模型由不同 NoType 版本共用，替換 App 時仍會保留。日後不需要時，可用 **Advanced → Delete R2T2 Streaming…** 移除。
 
 如果 Control 點按後沒有**開啟**選項，請手動清除隔離標記：
 
@@ -76,7 +76,7 @@ open /Applications/NoType.app
 - **語音留在你的 Mac 上。** 兩個引擎都在裝置端執行；每次嘗試結束後會刪除暫存錄音。
 - **中文和英文可以出現在同一句話裡。** 自動混合辨識專門處理語碼切換，也提供中文優先與英文優先模式，讓你在需要時加強偏向。
 - **macOS Speech** 可在 macOS 26 或更新版本使用，支援中文和英文。
-- **說話時就在工作。** R2T2 在錄音期間轉寫，所以不論說多久，停止後的等待都很短。
+- **長錄音分段處理。** R2T2 會沿用已完成的段落。停止後的等待時間取決於剩下多少音訊要處理。
 - **回到正確位置。** NoType 會記住聽寫開始時的文字輸入目標。如果目標改變，則把轉寫結果留在剪貼簿，不會插入錯誤的欄位。
 - **不打擾工作。** 一般使用不需要開啟視窗；狀態、模式、權限、快捷鍵與診斷都在選單列中完成。
 
@@ -89,18 +89,18 @@ open /Applications/NoType.app
 - 五分鐘自動錄音上限，避免遺留的工作階段無限執行。
 - 太短的誤觸錄音會直接忽略，不會送進轉寫流程。
 - App 啟動後會在背景準備轉寫模型，減少第一次使用的等待時間。
-- 診斷頁會顯示本機模型正在準備、已就緒或失敗；準備失敗時可以直接重試。
+- **Advanced → Speech Model** 會顯示本機模型正在準備、已就緒或失敗；準備失敗時可以直接重試。
 
 **引擎**
 
-- 從選單列選擇 **R2T2 Streaming** 或 **macOS Speech (fast)**；選擇會跨次啟動保留。全新安裝預設使用 R2T2。
-- R2T2 在錄音 320 毫秒後開始轉寫；超過 24 秒的錄音會在停頓處切段解碼。即時預覽只顯示在浮層，內容仍可能修正；停止後與 macOS Speech 使用同一套捕獲目標保護與輸出模式。
-- **Auto (中英混說)** 一律使用 R2T2。如果選擇 macOS Speech，選單會顯示覆寫路徑：`macOS Speech (fast) → R2T2 Streaming`，這次聽寫仍會串流轉寫。
+- 在 **Advanced** 下選擇 **R2T2 Streaming** 或 **macOS Speech**；選擇會跨次啟動保留。全新安裝預設使用 R2T2。
+- R2T2 在一段錄音達 24 秒時尋找停頓切段。浮層與即時字幕都開啟時，錄滿 320 毫秒才安排首次預覽，之後每新增 2–6 秒音訊可再次預覽。停止時才確定最終文字。
+- **Auto (中英混說)** 一律使用 R2T2。如果選擇 macOS Speech，選單會在該選項下說明，這次聽寫仍會串流轉寫。
 - **中文優先** 和 English 會遵循選定的引擎。
 - 在 macOS 15 上，macOS Speech 選項不可用，所有模式都使用 R2T2。
 - 只有真正需要 R2T2 的聽寫才會載入模型；單一語言模式持續使用 macOS Speech 時，不會承擔它的啟動成本。
-- 引擎選單下的 **Edit Hotwords…** 會開啟一個純文字檔（`~/Library/Application Support/NoType/hotwords.txt`），一行一個詞。每次聽寫開始時 R2T2 會讀取這份清單，對獨特的人名與技術詞彙有幫助；發音接近一般詞彙的詞仍可能聽錯，清單裡的常用詞也可能在你沒說時被插入。
-- **Manage Downloaded Models** 位於引擎選單下。確認後只會移除 NoType 自己下載的 R2T2 資料夾；macOS Speech 資產交由 macOS 管理。
+- **Hotwords…** 會開啟一個純文字檔（`~/Library/Application Support/NoType/hotwords.txt`），一行一個詞。每次聽寫開始時 R2T2 會讀取這份清單，對獨特的人名與技術詞彙有幫助；發音接近一般詞彙的詞仍可能聽錯，清單裡的常用詞也可能在你沒說時被插入。
+- **Advanced → Delete R2T2 Streaming…** 確認後只會移除 NoType 自己下載的 R2T2 資料夾；macOS Speech 資產交由 macOS 管理。
 
 **辨識**
 
@@ -112,19 +112,20 @@ open /Applications/NoType.app
 **文字傳送**
 
 - 成功轉寫後可選擇插入並複製、只插入，或只複製。
-- 透過輔助使用直接插入；遇到不提供相容文字欄位的 App 時，會退回貼上。Terminal、Ghostty 和 iTerm2 會貼回原本聚焦的終端機；如果你在此期間切換分頁或欄位，NoType 會避免貼到另一個目標。
+- 透過輔助使用直接插入；遇到不提供相容文字欄位的 App 時，會退回貼上。Terminal、Ghostty、iTerm2 和 cmux 會貼回原本聚焦的終端機；如果你在此期間切換分頁或欄位，NoType 會避免貼到另一個目標。
 - 捕獲目標保護可防止完成的轉寫結果落入另一個聊天或文件。
 - 只插入模式需要模擬貼上時，會保留原本的剪貼簿內容。
 
 **選單列控制**
 
-- 即時顯示閒置、錄音、轉寫、插入與錯誤狀態。
-- **Show Voice Overlay** 可在開始聽寫的螢幕底部中央顯示精簡的深色膠囊。錄音時只顯示隨麥克風音量變化的波形；開啟 **Show Live Transcript** 時，會在波形旁顯示最新的即時文字。膠囊寬度隨內容調整，持續顯示到轉寫完成，不會取得鍵盤焦點。
-- **Overlay Timing** 可分別設定完成與失敗提示的顯示時間，範圍為 0 到 5 秒，預設都是 1.5 秒。設為 0 會隱藏該類提示；錄音和轉寫進行時仍會顯示。設定會保留，修改後也會套用到目前的倒數。短標籤包括 `转写中…`、`已插入`、`已复制`、`已取消` 和 `插入失败`；詳細錯誤仍會留在選單中。
-- 選單列圖示顯示辨識狀態與中文字形標記。
+- 選單第一層只放每天會用到的項目，並顯示目前的值：狀態、聽寫快捷鍵、語言、中文字形、輸出和熱詞。每個選項下都有一句說明。
+- **Copy Last Transcript** 可再次複製上一段聽寫，用於剪貼簿已被覆蓋或文字插錯位置時。選單不顯示內容，退出 NoType 時會清除記憶體中的副本。
+- **Overlay → Show Overlay** 可在開始聽寫的螢幕底部中央顯示精簡的深色膠囊。錄音時只顯示隨麥克風音量變化的波形；開啟 **Show Live Transcript** 時，會在波形旁顯示最新的即時文字。停止後即時文字會變暗並保留到結果出現。膠囊寬度隨內容調整，不會取得鍵盤焦點。
+- **Overlay → How Long Results Stay** 可分別設定成功與失敗提示的顯示時間，從隱藏到 5 秒，預設都是 1.5 秒。選擇 Hidden 會隱藏該類提示；錄音和轉寫進行時仍會顯示。設定會保留，修改後也會套用到目前的倒數。短標籤包括 `转写中…`、`已插入`、`已复制`、`已取消` 和 `插入失败`；詳細錯誤在 **Advanced → Diagnostics**。
+- 圖示右上角顯示 `A`、`中` 或 `EN`。在 Auto 或中文優先模式指定字形時，右下角另顯示 `简` 或 `繁`。
 - **Show Live Transcript** 可在錄音浮層中顯示 R2T2 最新的即時文字。只用於顯示，不會改變捕獲目標或插入時機。
 - 聽寫與辨識模式快捷鍵可自訂，並會跨次啟動保留。
-- 可查看權限狀態、最近一次診斷事件和本機除錯日誌。日誌只保留最近五天；每次 NoType 寫入活動或開啟日誌時都會修剪。
+- 可查看權限狀態、最近一次診斷事件和[本機除錯日誌](#隱私)。
 
 ## 使用方式
 
@@ -132,9 +133,9 @@ open /Applications/NoType.app
 2. 連按兩下 **Command** 開始錄音。
 3. 自然說話。預設模式支援中英混說。
 4. 再連按兩下 **Command** 停止；或按 **Esc** 取消，不插入任何文字。
-5. NoType 在本機轉寫，回到捕獲的 App，並依照你選定的成功模式插入或複製結果。
+5. NoType 在本機轉寫，回到捕獲的 App，並依照你選定的 **Output** 插入或複製結果。
 
-點選選單列圖示可變更引擎、辨識模式、中文字形、輸出方式、浮層顯示與時間、快捷鍵和權限。
+點選選單列圖示可變更語言、中文字形、輸出方式、熱詞、浮層和快捷鍵。引擎、模型、權限和除錯紀錄在 **Advanced** 下。
 
 | 辨識模式 | 選擇 R2T2 | 選擇 macOS Speech |
 | --- | --- | --- |
@@ -150,7 +151,7 @@ open /Applications/NoType.app
 
 | 動作 | 預設值 | 其他選項 |
 | --- | --- | --- |
-| 開始／停止聽寫 | 連按兩下 Command | 任意已錄製快捷鍵、停用 |
+| 開始／停止聽寫 | 連按兩下 Command | 任意已錄製快捷鍵，或不設定 |
 | 循環切換辨識模式 | 關閉 | 任意已錄製快捷鍵 |
 
 ## 隱私
@@ -158,11 +159,12 @@ open /Applications/NoType.app
 - 語音辨識完全在本機執行，使用 llama.cpp 與 Metal，或 macOS 內建的裝置端辨識器。
 - NoType 不使用遠端轉寫 API。
 - R2T2 只下載一次模型，來源是 Hugging Face 上固定版本的 [Confucius4-R2T2 GGUF 檔案](https://huggingface.co/mradermacher/Confucius4-R2T2-GGUF)，只存放在 NoType 共用的 `~/Documents/huggingface` 模型資料夾。macOS Speech 第一次使用某種語言時，可能請 macOS 安裝系統語言模型；該模型由 macOS 管理、與所有 App 共用，並儲存在 App 外部。音訊永遠不會上傳。
-- 轉寫成功或失敗後會刪除暫存音訊。
+- R2T2 在記憶體中處理串流音訊。macOS Speech 使用暫存 WAV，轉寫成功或失敗後都會刪除。
+- 暫存除錯日誌最多保留五天，上限 2 MiB。R2T2 的診斷摘要包含時間和統計數字，macOS Speech 可能記下轉寫原文和整理後的文字。分享前請先檢查。
 - App 沒有帳號、分析或遙測。
 - 麥克風只在正在聽寫時使用。
 - 輔助使用權限用於全域鍵盤快捷鍵、捕獲聚焦目標與插入文字。
-- 剪貼簿只在你選擇的輸出模式或插入退回路徑需要時使用。
+- 輸出模式、貼上備援與 **Copy Last Transcript** 都可能寫入剪貼簿，剪貼簿管理工具可能保留副本。
 
 ## 目前版本
 
@@ -187,7 +189,7 @@ NoType `0.5.0` 已在 [`v0.5.0`](https://github.com/ycl-2004/NoType/releases/tag
 <details>
 <summary>為什麼第一次聽寫可能需要等待？</summary>
 
-第一次使用 R2T2 時，NoType 會下載約 1.5 GB 的模型，並用發佈者的 SHA-256 校驗。下載期間 NoType 仍會執行，並在 **診斷 → Speech Model** 顯示實際狀態。模型會放在 `~/Documents/huggingface/models/mradermacher/Confucius4-R2T2-GGUF`，因此不同 NoType 版本共用同一份下載內容，替換 App 時不會重複下載。之後每次啟動只載入模型；只有檔案在磁碟上改變時才會重新雜湊。
+第一次使用 R2T2 時，NoType 會下載約 1.5 GB 的模型，並用發佈者的 SHA-256 校驗。下載期間 NoType 仍會執行，並在 **Advanced → Speech Model** 顯示實際狀態。模型會放在 `~/Documents/huggingface/models/mradermacher/Confucius4-R2T2-GGUF`，因此不同 NoType 版本共用同一份下載內容，替換 App 時不會重複下載。之後每次啟動只載入模型；只有檔案在磁碟上改變時才會重新雜湊。
 
 </details>
 
@@ -210,16 +212,16 @@ R2T2 模型位於共用的 Hugging Face 資料夾，使用固定路徑：
 
 NoType 不會在 Application Support 或 App bundle 中建立第二份副本，因此替換 App 不會影響下載內容；開發機器也只保留一份，而不是每次建構一份。
 
-**Engine → Manage Downloaded Models** 會在確認後精確移除這個資料夾。不會移除 macOS Speech 資產、已簽名的 App bundle，或同一資料夾中的其他 Hugging Face 模型。
+**Advanced → Delete R2T2 Streaming…** 會在確認後精確移除這個資料夾。不會移除 macOS Speech 資產、已簽名的 App bundle，或同一資料夾中的其他 Hugging Face 模型。
 
 </details>
 
 <details>
 <summary>我應該使用哪個引擎？</summary>
 
-使用預設的 **R2T2 Streaming**。它處理所有模式，包括中英混說，而且大部分工作在你說話時就完成了。
+使用預設的 **R2T2 Streaming**。它處理所有模式，包括中英混說，也支援即時預覽。
 
-如果你在 macOS 26 上大多只說一種語言，想讓中文優先與 English 交給系統辨識器，可以切換到 **macOS Speech (fast)**。Auto 仍會使用 R2T2，所以中英混說照常運作。
+如果你在 macOS 26 上大多只說一種語言，想讓中文優先與 English 交給系統辨識器，可以切換到 **macOS Speech**。Auto 仍會使用 R2T2，所以中英混說照常運作。
 
 </details>
 
@@ -228,7 +230,7 @@ NoType 不會在 Application Support 或 App bundle 中建立第二份副本，�
 
 Auto 會要求引擎自行判斷說話語言。R2T2 可以做到；macOS 辨識器則一次只針對一種語言，因此強行用它處理 Auto 會把整段錄音套用單一語言，其他內容可能被音譯成拼音。
 
-當你選擇 macOS Speech 時，NoType 會把 Auto 路由到 R2T2，並在選單顯示：`Engine: macOS Speech (fast) → R2T2 Streaming`。
+當你選擇 macOS Speech 時，NoType 會把 Auto 路由到 R2T2，並在 **Advanced → Speech Engine** 說明。
 
 </details>
 
@@ -340,11 +342,11 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 
 ## 文件
 
-- [變更記錄](CHANGELOG.md) — 已發佈的使用者可見變更。
+- [變更記錄](CHANGELOG.md) — 開發版與已發佈的變更。
 - [已知問題](docs/known-issues.md) — 已理解的限制與未來方向。
 - [ADR-001：可自訂快捷鍵輸入](docs/decisions/001-configurable-shortcut-input.md) — 最初的快捷鍵設計，目前已被取代。
 - [ADR-002：可攜式發佈封裝](docs/decisions/002-portable-release-packaging.md) — 最初把模型打包而非執行時下載的原因，目前已被 ADR-008 取代。
-- [ADR-003：本機模型就緒狀態](docs/decisions/003-local-model-readiness.md) — 為什麼診斷頁顯示 Preparing／Ready／Failed，而不是百分比。
+- [ADR-003：本機模型就緒狀態](docs/decisions/003-local-model-readiness.md) — 為什麼選單顯示 Preparing／Ready／Failed，而不是百分比。
 - [ADR-004：雙引擎路由](docs/decisions/004-two-engine-routing.md) — 最初兩個引擎的保留原因，以及 macOS Speech 混合模式使用多語言本機模型的原因。
 - [ADR-005：模型位置策略](docs/decisions/005-model-location-strategy.md) — 為什麼會先搜尋安裝位置，及下載前為何需要詢問；目前已被 ADR-008 取代。
 - [ADR-006：SenseVoice 引擎與模型儲存](docs/decisions/006-sensevoice-engine-and-model-storage.md) — 共用模型資料夾，以及刪除模型不能碰 macOS Speech 的原因。SenseVoice 引擎本身已由 ADR-012 移除。
@@ -358,6 +360,8 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 - [ADR-014：聽寫繼續使用 R2T2](docs/decisions/014-keep-r2t2-for-dictation.md) — 離線對照之後，本機引擎仍用 R2T2 的原因。
 - [ADR-015：停頓時先解碼](docs/decisions/015-decode-at-pauses.md) — 如何縮短停止後的等待、為什麼目前不啟用，以及啟用前要滿足的條件。
 - [ADR-016：停止後把最後一個字收完](docs/decisions/016-keep-recording-after-stop.md) — 按下停止後錄音最多再持續 0.3 秒的原因。
+- [ADR-017：選單版面](docs/decisions/017-menu-layout.md) — 第一層放什麼，以及為什麼狀態文字不會撐寬選單。
+- [ADR-018：R2T2 記憶體與預覽頻率](docs/decisions/018-r2t2-memory-and-previews.md) — 解碼器上限、記憶體內串流與回放量測。
 
 ## 第三方條款
 

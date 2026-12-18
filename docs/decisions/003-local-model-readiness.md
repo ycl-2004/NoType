@@ -2,11 +2,9 @@
 
 ## Status
 
-Accepted, and the decision still stands: readiness is reported as Preparing / Ready / Failed rather
-than a percentage. The engine described below is not. WhisperKit and Core ML were replaced by
-sherpa-onnx and the ONNX Runtime in [ADR-008](008-qwen3-asr-replaces-whisper.md), so there is no
-Core ML specialization step any more — the slow first-run case is now the model download. Read the
-context below as the reasoning, not as the current mechanism.
+Accepted. Preparing / Ready / Failed applies to [R2T2](012-r2t2-only-local-engine.md).
+The Core ML specialization measurements below describe WhisperKit. R2T2 downloads its files on
+first use and checks them as described in [ADR-011](011-r2t2-resource-and-reliability.md).
 
 ## Date
 
@@ -35,9 +33,10 @@ Track a small readiness state machine in application state:
 - **Failed** with the actual validation or loading reason.
 
 The WhisperKit engine publishes lifecycle changes from the same `loadPipeline()`
-path used by both launch prewarming and real transcription. Diagnostics renders
-the state with a native symbol, plain-language first-launch guidance, and a retry
-action after failure. The normal top-level menu remains compact.
+path used by both launch prewarming and real transcription. Advanced → Speech Model
+shows the state, plain-language first-launch guidance, and a retry action after
+failure. The top-level menu says so in its status line only while the model is
+preparing or has failed.
 
 Do not show a percentage. “Preparing” is an honest indeterminate state until
 WhisperKit returns a loaded pipeline.
@@ -59,7 +58,7 @@ estimate would frequently jump or be wrong.
 ### Put model status in the top-level menu
 
 That would make first launch more visible but permanently adds noise after the
-model is ready. The existing Diagnostics submenu is the appropriate place for a
+model is ready. The Advanced submenu is the appropriate place for a
 state users inspect only when setup or transcription is uncertain.
 
 ## Consequences

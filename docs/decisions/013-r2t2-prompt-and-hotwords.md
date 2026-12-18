@@ -21,7 +21,7 @@ Real dictations misheard names and technical terms: Ghostty → ghosty, Claude C
   none), user turn with only the audio marker, and `language Chinese<asr_text>` or
   `language English<asr_text>` pre-filled for the forced modes. `Auto` pre-fills nothing.
 - Read hotwords from `~/Library/Application Support/NoType/hotwords.txt`, one term per line, `#`
-  comments ignored, at the start of each dictation. **Engine → Edit Hotwords…** creates the file
+  comments ignored, at the start of each dictation. **Hotwords…** creates the file
   with brief instructions if missing and opens it. The app ships no terms.
 - Send the terms under a 「热词：」 header, one per line, capped at 1,000 characters because every
   decode, including each live preview, carries them.

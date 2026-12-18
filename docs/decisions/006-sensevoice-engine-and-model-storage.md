@@ -45,7 +45,7 @@ folder into place. Existing unrelated files in `~/Documents/huggingface` are
 left alone. An interrupted download or extraction is cleaned up on the next
 attempt.
 
-Add **Engine → Manage Downloaded Models** to the menu bar. The action requires
+Add **Advanced → Delete R2T2 Streaming…** to the menu bar. The action requires
 the app to be idle, shows a confirmation alert, and removes only these
 NoType-managed paths:
 

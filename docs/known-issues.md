@@ -7,15 +7,12 @@ Resolved items appear at the end.
 
 ## Open: transcription quality
 
-### 2. Voice-activity detection is only used to trim the tail
+### 2. Quiet speech can be mistaken for a pause
 
-The silent-tail case described here is now handled. `TrailingSilenceTrimmer` runs `AudioEnergyVAD`
-over the clip and drops everything after the last frame with speech in it, keeping 0.5s
-of padding and only acting when at least 1.0s would be removed. Verified on a 34.3s recording
-ending in 6s of silence: 5.50s trimmed, 28.8s transcribed, same transcript, and the clip stayed
-inside one 30s window instead of spilling into a second. The 30s-window argument was Whisper's;
-under R2T2 the saving is simply the decode time the silent tail would have cost. Only R2T2's
-non-streaming path trims: a streamed dictation, the normal case, decodes its silent tail.
+Live R2T2 dictation keeps the captured tail. Only the non-streaming clip path runs
+`TrailingSilenceTrimmer` to remove at least 1.0 s of silence while keeping 0.5 s of padding
+after the last detected speech. In a 34.3 s clip ending in 6 s of silence, trimming removed
+5.50 s without changing the transcript.
 
 Three deliberate limits remain:
 
@@ -49,15 +46,11 @@ every one of those search windows held a pause of at least 0.4s. With almost no 
 threshold the whole window counts as one silent run, and its midpoint, 19.2s into the segment, is
 where the cut goes. No audio is lost; the words at the cut are decoded in two halves.
 
-**Pauses while streaming are found differently.** `RoomNoiseGate` measures silence against the
-recording's own room noise instead of the 0.02 threshold. It decides nothing about what dictation
-inserts: decoding at pauses stays off until it has been checked on real dictations
-([ADR-015](decisions/015-decode-at-pauses.md)). Every streamed dictation logs what that check
-needs: `R2T2: levels` gives the spread of frame levels, the share of frames over 0.02, and the
-loudest frame in the first and last 0.3s, where the shortcut's key clicks land. `R2T2: envelope`
-gives the level of every frame, `R2T2: progress` how much text there was at each point of the
-recording, and `R2T2: stop` gives `quiet=`, the silence believed to precede stop, or `n/a` when
-silence could not be told from speech. Trimming and splitting do not use the gate.
+**Streaming uses two different silence checks.** The 24-second split still uses the fixed
+threshold. `RoomNoiseGate` uses the recording’s own noise floor to decide when to stop
+[collecting the end of the last word](decisions/016-keep-recording-after-stop.md).
+It also drives the optional [shadow comparison](decisions/015-decode-at-pauses.md).
+Standard dictation keeps the captured tail. The shadow never replaces the delivered text.
 
 ### 4. A transcript consisting only of a hallucination is still inserted
 
@@ -150,7 +143,7 @@ an empty list. Both 中文优先 settings returned text for all 441 clips. All f
 returned text for the five personal recordings.
 
 Both independent replays reproduced all 177 empty results. In the instrumented replay,
-the [decoder](../Sources/Typeless/Transcription/R2T2TranscriptionEngine.swift#L420)
+the [decoder](../Sources/Typeless/Transcription/R2T2TranscriptionEngine.swift)
 selected the end token `<|im_end|>` (151645) on its first step, before text cleanup.
 Why generation stops immediately remains unknown. When the final transcript is empty,
 NoType reports “Nothing to insert” and leaves the clipboard untouched.
@@ -162,10 +155,10 @@ in Auto with the list, and `00249` returned no text in Auto with or without the 
 
 ## Open: session behaviour
 
-### 7. No history
+### 7. Only the latest dictation can be copied again
 
-- Only `lastTranscriptPreview` survives, truncated to 120 characters. A transcript that is inserted
-  into the wrong place or overwritten cannot be recovered.
+- **Copy Last Transcript** copies the latest complete dictation from memory until it is replaced
+  or NoType quits. The menu shows no transcript text and offers no older entries.
 - In-progress feedback is available through the optional bottom-center voice overlay, with
   a waveform driven by microphone levels, processing status, and configurable result duration.
   R2T2 can also show its newest in-progress text there, but there is no elapsed-time display.
@@ -227,8 +220,8 @@ limit would mean fewer cuts.
 
 Tests now use process-specific diagnostic logs. Production logs are capped at 2 MiB and scanned
 at most hourly unless size pressure requires maintenance. The streaming recorder validates input
-format and propagates capture/write errors on stop, deleting incomplete audio and preventing its
-insertion. See [ADR-011](decisions/011-r2t2-resource-and-reliability.md).
+format and propagates capture errors on stop. R2T2 streams audio in memory and discards a failed
+capture without inserting text. See [ADR-011](decisions/011-r2t2-resource-and-reliability.md).
 
 ---
 
@@ -240,7 +233,7 @@ Listed only so the open items above are not read as the complete picture.
 | --- | --- |
 | Every dictation ran all three transcription attempts | Attempts stop as soon as a result is conclusive; measured ~5s → ~1s |
 | Model loaded lazily on first dictation (~2s stall) | Loaded in the background at launch, with in-flight de-duplication |
-| Recorded WAV files were never deleted | Written to a dedicated subdirectory, deleted after use, orphans cleared at launch |
+| Recorded WAV files were never deleted | R2T2 streams in memory. macOS Speech WAVs are deleted after use and orphans cleared at launch. |
 | `like` / `you know` / `i mean` removed unconditionally | Removed only with a pause on both sides, or trailing for the latter two |
 | Subtitle sign-off hallucinations survived filtering | Leading-separator requirement dropped and phrase variants covered |
 | An empty transcript overwrote the clipboard | Empty transcripts end the session without touching the clipboard |

@@ -35,7 +35,7 @@ The app retains a `ProcessInfo` user-initiated activity assertion while it is ru
 accessory process and its shortcut recovery work are less likely to be put into App Nap. The
 assertion allows idle system sleep and is ended during application termination.
 
-Dictation starts with exactly one binding: Double Command. Recognition-mode shortcuts start empty. Existing fixed shortcut preferences are ignored so a previous preset cannot silently re-enable a shortcut that is now meant to be off. Users can add, remove, or disable all bindings independently from the menu bar.
+Dictation starts with exactly one binding: Double Command. Recognition-mode shortcuts start empty. Existing fixed shortcut preferences are ignored so a previous preset cannot silently re-enable a shortcut that is now meant to be off. Use **Shortcuts → Add Shortcut…** to add a binding. Choose **Remove** on each binding to disable an action ([ADR-017](017-menu-layout.md)).
 
 Warn before accepting a regular key without a modifier because it can interfere with typing in another app. Allow it after the user explicitly chooses **Use Anyway**.
 

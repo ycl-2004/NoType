@@ -39,18 +39,16 @@ Two on-device engines are available, and NoType picks between them per dictation
 - **R2T2 Streaming** is the local model: Confucius4-R2T2, NetEase Youdao's
   streaming speech model trained from Qwen3-ASR-1.7B, run as a Q4_K_M GGUF with a
   Q8_0 audio projector through llama.cpp and Metal. It detects the spoken
-  language on its own, which is what makes mixed Chinese-and-English dictation
-  work, and it transcribes while you speak, so most of the work is done before
-  you stop. The text stays in NoType's buffer until you stop; it is never typed
-  into the focused field part-way. Its files are downloaded once into
+  language for mixed Chinese-and-English dictation. The overlay can show a live
+  preview. Text reaches the focused field only after you stop. Its files are downloaded once into
   `~/Documents/huggingface/models/mradermacher/Confucius4-R2T2-GGUF`.
 - **macOS Speech** (macOS 26 or later) uses the on-device recognizer built into
-  the system. It needs no download and is faster still for single-language
-  dictation, but it transcribes one chosen language at a time, so Auto always
-  uses R2T2.
+  the system. macOS may download language assets on first use. It recognizes one
+  chosen language at a time, so Auto always uses R2T2.
 
 None of the engines sends audio anywhere. There is no account and no remote
-transcription API.
+transcription API. This guide describes the working tree. For the downloadable build,
+see the [0.5.0 release notes](docs/releases/0.5.0.md).
 
 ## Quick start
 
@@ -65,10 +63,11 @@ R2T2 is the default engine. On first launch NoType downloads its roughly 1.5 GB
 model-plus-projector package into the shared Hugging Face folder and checks it
 against the publisher's SHA-256 hashes; later launches reuse it. macOS Speech
 downloads a system language model the first time a language is used, which takes
-seconds. Open **NoType → Diagnostics** to see **Speech Model: Preparing**,
-**Ready**, or **Failed** without reading the debug log. The downloaded model is
-shared across NoType builds and stays put when you replace the app. Use **Engine
-→ Manage Downloaded Models** to remove it when you no longer need it.
+seconds. The first line of the menu says **Preparing model…** meanwhile, and
+**Advanced → Speech Model** shows **Preparing**, **Ready**, or **Failed** without
+reading the debug log. The downloaded model is shared across NoType builds and
+stays put when you replace the app. Use **Advanced → Delete R2T2 Streaming…** to
+remove it when you no longer need it.
 
 If Control-click → **Open** is unavailable, clear the quarantine flag:
 
@@ -91,7 +90,7 @@ open /Applications/NoType.app
 - **Your voice stays on your Mac.** Both engines run on-device; temporary recordings are deleted after each attempt.
 - **Chinese and English can share a sentence.** Auto mixed recognition is designed for code-switching, with Chinese-first and English-first modes when you want a stronger bias.
 - **Single-language dictation.** On macOS 26 or later, you can select macOS Speech for Chinese-first or English-first dictation.
-- **Most of the work happens while you talk.** R2T2 transcribes during recording, so the wait after you stop stays short however long you spoke.
+- **Long recordings are split into segments.** R2T2 reuses completed segments. The wait after stop depends on the audio still to process.
 - **It returns to the right place.** NoType remembers the focused input where dictation began. If that target changes, it keeps the transcript on the clipboard instead of inserting into the wrong field.
 - **It stays out of the way.** No windows are required for normal use; status, modes, permissions, shortcuts, and diagnostics live in the menu bar.
 
@@ -104,18 +103,18 @@ open /Applications/NoType.app
 - Automatic five-minute recording limit prevents an abandoned session from running indefinitely.
 - Very short accidental recordings are ignored instead of being sent through transcription.
 - The transcription model is prepared in the background after launch to reduce first-use waiting.
-- Diagnostics shows whether the local model is preparing, ready, or failed and offers a retry when preparation cannot complete.
+- **Advanced → Speech Model** shows whether the local model is preparing, ready, or failed and offers a retry when preparation cannot complete.
 
 **Engine**
 
-- Choose **R2T2 Streaming** or **macOS Speech (fast)** from the menu bar; the choice persists across launches. New installs start on R2T2.
-- R2T2 starts transcribing 320 ms into a recording and decodes anything longer than 24 seconds in segments cut at pauses. The live preview is overlay-only and may still revise; stopping uses the same captured-target protection and output modes as macOS Speech.
-- **Auto (中英混说)** always uses R2T2. If macOS Speech is selected, the menu shows the override as `macOS Speech (fast) → R2T2 Streaming`, and the dictation still streams.
+- Choose **R2T2 Streaming** or **macOS Speech** under **Advanced**; the choice persists across launches. New installs start on R2T2.
+- R2T2 looks for a pause when a segment reaches 24 seconds. With the overlay and live transcript enabled, it can preview the current segment. The preview may change before the final text is ready.
+- **Auto (中英混说)** always uses R2T2. If macOS Speech is selected, its line in the menu says so, and the dictation still streams.
 - 中文优先 and English honour the selected engine.
 - On macOS 15 macOS Speech is unavailable and every mode uses R2T2.
 - R2T2 is loaded only when a dictation needs it, so staying on macOS Speech for single-language modes avoids its startup cost.
-- **Edit Hotwords…** under the engine menu opens a plain text file (`~/Library/Application Support/NoType/hotwords.txt`) with one term per line. R2T2 receives the list at the start of each dictation, which helps with distinctive names and technical terms. Words that sound like ordinary words may still be misheard, and common words in the list can be inserted where you did not say them.
-- **Manage Downloaded Models** appears under the engine menu. It removes only NoType's R2T2 download folder after confirmation; macOS Speech assets are left to macOS.
+- **Hotwords…** opens a plain text file (`~/Library/Application Support/NoType/hotwords.txt`) with one term per line. R2T2 receives the list at the start of each dictation, which helps with distinctive names and technical terms. Words that sound like ordinary words may still be misheard, and common words in the list can be inserted where you did not say them.
+- **Advanced → Delete R2T2 Streaming…** removes only NoType's R2T2 download folder after confirmation; macOS Speech assets are left to macOS.
 
 **Recognition**
 
@@ -127,19 +126,20 @@ open /Applications/NoType.app
 **Text delivery**
 
 - Insert and copy, insert only, or copy only after a successful transcription.
-- Direct Accessibility insertion with a paste fallback for apps that do not expose a compatible text field. Terminal, Ghostty, and iTerm2 use paste into the original focused terminal; changing tabs or fields prevents fallback into a different target.
+- Direct Accessibility insertion with a paste fallback for apps that do not expose a compatible text field. Terminal, Ghostty, iTerm2, and cmux use paste into the original focused terminal; changing tabs or fields prevents fallback into a different target.
 - Captured-target protection prevents a completed transcript from landing in a different chat or document.
 - Clipboard-preserving fallback when insert-only mode needs to simulate a paste.
 
 **Menu bar controls**
 
-- Live idle, recording, transcribing, inserting, and error states.
-- **Show Voice Overlay** toggles a compact, dark capsule at the bottom center of the screen where dictation starts. While recording it shows only a waveform that responds to microphone volume, or the waveform and the newest live text when **Show Live Transcript** is on. It sizes itself to its content, stays visible through transcription, and never takes keyboard focus.
-- **Overlay Timing** lets you enter separate completion and failure feedback durations from 0 to 5 seconds, defaulting to 1.5 seconds for both. Zero hides that category; recording and transcription remain visible while active. Settings persist and changes apply to the current countdown. Short labels include `转写中…`, `已插入`, `已复制`, `已取消`, and `插入失败`; detailed errors remain in the menu.
+- The menu opens on what is used every day, each with its current value: the state, the dictation shortcut, language, Chinese script, output, and hotwords. Every choice has a line saying what it does.
+- **Copy Last Transcript** copies the last dictation again, for when the clipboard has been overwritten or the text went to the wrong place. The menu hides the words. Quitting clears the in-memory copy.
+- **Overlay → Show Overlay** toggles a compact, dark capsule at the bottom center of the screen where dictation starts. While recording it shows only a waveform that responds to microphone volume, or the waveform and the newest live text when **Show Live Transcript** is on. After stop the live text stays, dimmed, until the result appears. The capsule sizes itself to its content and never takes keyboard focus.
+- **Overlay → How Long Results Stay** sets separate durations for success and failure, from hidden to 5 seconds, 1.5 seconds by default. Hidden leaves out that category; recording and transcription remain visible while active. Settings persist and changes apply to the current countdown. Short labels include `转写中…`, `已插入`, `已复制`, `已取消`, and `插入失败`; detailed errors are under **Advanced → Diagnostics**.
 - **Show Live Transcript** optionally displays R2T2's newest in-progress text in the recording overlay. It is display-only and does not change the captured target or insertion timing.
-- Recognition and Chinese-script markers visible in the menu-bar icon.
+- The icon shows `A`, `中`, or `EN` in the upper right. Auto and Chinese also show `简` or `繁` below it when a specific script is selected.
 - Configurable dictation and recognition-mode shortcuts that persist across launches.
-- Permission status, the latest diagnostic event, and direct access to the local debug log. Logs retain the newest five days and are trimmed whenever NoType logs activity or accesses the log.
+- Permission status, the latest diagnostic event, and access to the [local debug log](#privacy).
 
 ## Usage
 
@@ -147,10 +147,11 @@ open /Applications/NoType.app
 2. Double-tap **Command** to start recording.
 3. Speak normally. Mixed Chinese and English is supported in the default mode.
 4. Double-tap **Command** again to stop, or press **Esc** to cancel without inserting anything.
-5. NoType transcribes locally, returns to the captured app, and inserts or copies the transcript according to your selected success mode.
+5. NoType transcribes locally, returns to the captured app, and inserts or copies the transcript according to the **Output** you chose.
 
-Open the menu-bar icon to change the engine, recognition mode, Chinese script,
-output behavior, overlay visibility and timing, shortcuts, or permissions.
+Open the menu-bar icon to change the language, Chinese script, output, hotwords,
+overlay, and shortcuts. The engine, model, permissions, and debug log are under
+**Advanced**.
 
 | Recognition mode | R2T2 selected | macOS Speech selected |
 | --- | --- | --- |
@@ -166,7 +167,7 @@ The defaults are:
 
 | Action | Default | Other choices |
 | --- | --- | --- |
-| Start / stop dictation | Double Command | Any recorded shortcut, Disabled |
+| Start / stop dictation | Double Command | Any recorded shortcut, or none |
 | Cycle recognition mode | Off | Any recorded shortcut |
 
 ## Privacy
@@ -174,11 +175,15 @@ The defaults are:
 - Speech recognition runs locally, either through llama.cpp with Metal or the on-device recognizer built into macOS.
 - NoType does not use a remote transcription API.
 - R2T2 downloads its model files once, from a pinned revision of the [Confucius4-R2T2 GGUF files](https://huggingface.co/mradermacher/Confucius4-R2T2-GGUF) on Hugging Face, and only into NoType's shared `~/Documents/huggingface` model folder. The macOS Speech engine may ask macOS to install a system language model the first time a language is used. No audio is ever uploaded.
-- Temporary audio is removed after transcription succeeds or fails.
+- R2T2 streams microphone audio in memory. macOS Speech uses a temporary WAV file that NoType
+  deletes after transcription succeeds or fails.
+- The temporary debug log holds up to five days of events, capped at 2 MiB. R2T2 diagnostic
+  summaries include timings and counts. macOS Speech can log both the raw and cleaned
+  transcript. Review the log before sharing it.
 - There are no accounts, analytics, or telemetry in the app.
 - Microphone access is used only for active dictation.
 - Accessibility access is used for global keyboard shortcuts, focused-target capture, and text insertion.
-- The clipboard is touched only when the selected output mode or an insertion fallback requires it.
+- Output modes, paste fallback and **Copy Last Transcript** can write to the clipboard. Clipboard managers may retain copies.
 
 ## Current release
 
@@ -213,7 +218,7 @@ command shown in [Quick start](#quick-start).
 
 The first time R2T2 is used, NoType downloads its model — roughly 1.5 GB — and
 checks it against the publisher's SHA-256 hashes. NoType keeps running while this
-happens and shows the real state under **Diagnostics → Speech Model**. The
+happens and shows the real state under **Advanced → Speech Model**. The
 download goes into `~/Documents/huggingface/models/mradermacher/Confucius4-R2T2-GGUF`,
 so it is shared across NoType builds and is not repeated when you replace the app.
 After that, a launch only loads the model; the files are hashed again only when
@@ -246,7 +251,7 @@ NoType never creates a second copy in Application Support or inside the app
 bundle, so replacing the app leaves your downloads alone and a development
 machine keeps one copy rather than one per build.
 
-**Engine → Manage Downloaded Models** removes exactly that folder after
+**Advanced → Delete R2T2 Streaming…** removes exactly that folder after
 confirmation. It does not remove macOS Speech assets, the signed app bundle, or
 unrelated Hugging Face models sitting in the same directory. Downloaders reject
 paths outside `~/Documents/huggingface`, including symlinks that resolve outside it.
@@ -257,9 +262,9 @@ paths outside `~/Documents/huggingface`, including symlinks that resolve outside
 <summary>Which engine should I use?</summary>
 
 Use **R2T2 Streaming**, the default. It handles every mode, including mixed
-Chinese and English, and does most of its work while you speak.
+Chinese and English, and supports live previews.
 
-Switch to **macOS Speech (fast)** on macOS 26 if you mostly dictate in one
+Switch to **macOS Speech** on macOS 26 if you mostly dictate in one
 language and want the system recognizer for 中文优先 and English. Auto still uses
 R2T2, so mixed speech keeps working.
 
@@ -274,8 +279,8 @@ so forcing Auto through it would apply a single language to the whole recording
 and transliterate the rest — Chinese spoken into an English model comes back as
 pinyin.
 
-NoType routes Auto to R2T2 when macOS Speech is selected and says so in the menu:
-`Engine: macOS Speech (fast) → R2T2 Streaming`.
+NoType routes Auto to R2T2 when macOS Speech is selected and says so under
+**Advanced → Speech Engine**.
 
 </details>
 
@@ -324,15 +329,17 @@ Security → Microphone / Accessibility**.
 
 ## Resource management
 
-R2T2 commits bounded audio segments and reuses their results; only the current tail is previewed.
+R2T2 commits bounded audio segments and reuses their results. Only the current tail is previewed.
+When enabled, previews first become eligible at 320 ms, then after 2–6 seconds of new audio. Pressing
+stop ends preview scheduling while the microphone captures the end of the last word. The decoder
+starts with a 2,048-token context and grows up to 8,192 tokens if the prompt needs more space.
 Long recordings are split rather than silently returned at a token limit. The current engine stays
 loaded; using a different engine releases the previous model, so switching back costs a cold load.
 R2T2 downloads are pinned and checked against publisher SHA-256 hashes before loading. Diagnostics
 explain how to remove and retry a damaged download.
 
-Debug logs are capped at 2 MiB, with up to five days retained. Temporary recordings are deleted
-after each attempt, including capture failures. Changed-target clipboard fallback is unchanged;
-clipboard managers may retain copied transcripts.
+The optional [shadow test](docs/decisions/015-decode-at-pauses.md) keeps the audio in memory
+for a second decode. The comparison does not affect the text delivered to the user.
 
 After finishing development tests and packaging, run `./scripts/clean_development.sh` to remove
 build caches and old release ZIPs while keeping `dist/NoType.app` and shared models. The next build
@@ -423,11 +430,11 @@ before treating a build as a public, notarized release.
 
 ## Documentation
 
-- [Changelog](CHANGELOG.md) — shipped user-facing changes.
+- [Changelog](CHANGELOG.md) — unreleased and shipped changes.
 - [Known issues](docs/known-issues.md) — understood limitations and future directions.
 - [ADR-001: Configurable shortcut input](docs/decisions/001-configurable-shortcut-input.md) — the original shortcut design, now superseded.
 - [ADR-002: Portable release packaging](docs/decisions/002-portable-release-packaging.md) — why releases originally bundled the model instead of downloading it at runtime. Superseded by ADR-008.
-- [ADR-003: Local model readiness](docs/decisions/003-local-model-readiness.md) — why Diagnostics reports Preparing / Ready / Failed rather than a percentage.
+- [ADR-003: Local model readiness](docs/decisions/003-local-model-readiness.md) — why the menu reports Preparing / Ready / Failed rather than a percentage.
 - [ADR-004: Two-engine routing](docs/decisions/004-two-engine-routing.md) — why the original two engines are kept and why macOS Speech mixed mode uses the multilingual local model.
 - [ADR-005: Model location strategy](docs/decisions/005-model-location-strategy.md) — why install locations were searched before the app bundle, and why a download asked first. Superseded by ADR-008.
 - [ADR-006: SenseVoice engine and model storage](docs/decisions/006-sensevoice-engine-and-model-storage.md) — the shared model folder and why model deletion cannot touch macOS Speech. The SenseVoice engine itself was removed by ADR-012.
@@ -441,6 +448,8 @@ before treating a build as a public, notarized release.
 - [ADR-014: Keep R2T2 for dictation](docs/decisions/014-keep-r2t2-for-dictation.md) — why R2T2 stays the local engine after the offline comparisons.
 - [ADR-015: Decoding at pauses](docs/decisions/015-decode-at-pauses.md) — how the wait after stop could be shortened, why it is off, and what has to hold before it is turned on.
 - [ADR-016: Keep recording after stop](docs/decisions/016-keep-recording-after-stop.md) — why a recording runs up to 0.3 s past the stop shortcut.
+- [ADR-017: Menu layout](docs/decisions/017-menu-layout.md) — what is on the first level, and why no status can widen the menu.
+- [ADR-018: R2T2 memory and preview scheduling](docs/decisions/018-r2t2-memory-and-previews.md) — decoder limits, in-memory streaming and replay measurements.
 
 ## Third-party terms
 

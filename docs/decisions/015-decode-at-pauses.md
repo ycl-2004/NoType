@@ -4,30 +4,30 @@
 
 ## 决定
 
-听写只在 24 秒上限和松手时解码（`R2T2StreamPolicy.standard`），插入的文字不依赖人声判断。
+日常听写用 `R2T2StreamPolicy.standard`。实时字幕只作预览，达到 24 秒上限时分段，停止时处理剩余音频。已收到的音频不按静音裁尾。停止后是否继续收音由 [ADR-016](016-keep-recording-after-stop.md) 决定。
 
 在停顿时先解码的机制留在 `R2T2StreamPolicy.decodingAtPauses`，回放测量、测试和影子模式使用。它在回放里把松手后的等待减半以上，代价是一旦把轻声的话当成停顿，停顿之后说的话会被丢掉，所以要先在真实听写上证明停顿找得准。
 
 停顿由 `RoomNoiseGate` 判断：用这次录音自己的底噪做基准，不用固定音量。
 
-影子模式是验证手段：每次听写结束、文字已经交给插入流程之后，把同一段录音按停顿解码再跑一遍，只在日志里记两份文字是否一致。开关没有菜单项，默认关：
+R2T2 产生原始转写后，影子任务在后台用同一段录音按停顿解码。它可能与文字清洗、插入重叠，结果只用于对照。开关默认关闭，没有菜单项。
 
 ```sh
 defaults write local.yichenlin.noType shadowsPauseDecoding -bool YES   # 开
 defaults delete local.yichenlin.noType shadowsPauseDecoding            # 关
 ```
 
-每次听写读一次开关，不用重启。打开后每次听写多一遍解码，录音在内存里留到这一遍跑完；下一次听写开始时没跑完的那一遍会被取消。
+每次 R2T2 听写开始时读取开关，下一次开始会取消未完成的回放。开启后完整录音在内存中保留到回放结束。影子不跑预览，每送入 100 毫秒音频就等当前解码完成，不能用回放的 `finish` 推算实际出字速度。
 
-调试日志每次松手记录六行，影子模式打开时多一行。它们只有时间、音量和字数，没有说话的内容，也不保存录音：
+`$TMPDIR/notype-debug.log` 按五天保留，2 MiB 上限或系统清理临时目录都可能让记录提前消失。以下 R2T2 诊断行只包含统计信息。macOS Speech 的日志可能含转写原文，排查时只提取所需字段。
 
 - `AudioRecorder: kept recording`：按停止后多收了多少毫秒，以及为什么结束（[ADR-016](016-keep-recording-after-stop.md)）。
-- `stopDictation: timing`：多收声音、停录音、转写、插入各自的毫秒数。
-- `R2T2: stop`：走的路径（`reused` 直接复用，`awaited` 等一个已在跑的解码，`decoded` 重新解码）、未定稿音频的长度、判断认为松手前安静了多久（`quiet`，还分不出静音或整段没有人声时是 `n/a`）。
+- `stopDictation: timing` 只在复制或插入成功后记录。`total` 从停止请求算到输出返回，包括停止预览和补收音频（`rest`）、停录音（`recorder`）、转写（`transcribe`）与输出（`insert`）。
+- `R2T2: stop`：走的路径（`reused` 直接复用，`awaited` 等一个已在跑的解码，`decoded` 重新解码）、未定稿音频的长度、判断认为松手前安静了多久（`quiet`，还分不出静音或整段没有人声时写作 `quiet=n/as`）。
 - `R2T2: levels`：整段录音每 100 毫秒一帧的音量分布（最小、各分位、最大）、超过 0.02 的帧占比、开头和结尾 0.3 秒里最响的一帧。
 - `R2T2: envelope`：每一帧的音量，按顺序两位数一帧，表示比满幅低多少分贝，99 表示更轻。`RoomNoiseGate` 用的就是这同一批整数，所以日志能逐帧回放出 app 里的判断。
 - `R2T2: progress`：每次解码到录音的第几秒、那时一共出了多少字。它说明字落在录音的哪一段。
-- `R2T2: shadow`：影子那一遍和实际插入的文字比较的结果。`match` 是 `same`（逐字相同）、`punctuation`（字母和数字相同，标点、空格或大小写不同）或 `different`；`missing`、`extra` 是影子少了、多了的字母和数字；`lostEnding` 是实际文字结尾连续有几个字影子没有；`cuts` 是影子切段的位置；其余和 `R2T2: stop` 同义，描述影子那一遍的松手。被下一次听写取消时记 `shadow cancelled`。
+- `R2T2: shadow` 对比去掉语言标记后、清洗前的两份转写。`match=same` 为逐字相同，`punctuation` 为忽略大小写、仅保留字母和数字后相同，其余为 `different`。`missing` 和 `extra` 统计影子少出和多出的字母与数字，`lostEnding` 统计结尾连续缺少的个数，单靠它无法区分改写和漏音。`cuts` 给出切点。按 `path` 区分复用、等待与重新解码，另计 `shadow cancelled` 和 `shadow failed`。
 
 不做复用缓存的真流式。llama.cpp 没有这个模型家族的流式路径，上游把这项请求关闭为不计划做；模型发布方自己的 llama.cpp 版本也写明缓存复用留待以后。
 
@@ -122,8 +122,9 @@ NOTYPE_R2T2_LOG_REPLAY="$TMPDIR/notype-debug.log" NOTYPE_R2T2_LOG_REPLAY_WAIT=10
 
 按顺序满足，前一条不过就不做后一条：
 
-1. **日志回放。** 日志里每一次真实听写：字数增长的每一段里都有人声帧；结尾复用时，说完那一刻之后的出字进度不能再涨。上面的测试检查这两条。达标：2026-12-18 的 174 次全部通过。
-2. **影子模式。** 在开发机上打开开关日常使用。底噪算数的听写累计至少 50 次，其中结尾复用（`path=reused` 或 `awaited`）的那些 `lostEnding` 必须全部是 0；有一次不是就不合格，先查那一次的音量曲线。`path=decoded` 的差异来自切点，不丢音频，只统计 `missing` 和 `extra` 占字数的比例，留给第 3 步判断。达标：2026-12-17 15:43 到 12-18 10:32 跑完影子的 170 次听写里，底噪算数的 86 次，其中结尾复用 19 次，`lostEnding` 全是 0；其余 67 次 `decoded` 共 7092 字，`missing` 271、`extra` 278，各约 4%。19 次只能说明没有发现问题，不能排除偶发；另有 21 次影子被下一次听写取消，多数是 10 秒以上的录音，没有计入。
+1. **日志回放。** 日志里每一次真实听写：字数增长的每一段里都有人声帧；结尾复用时，说完那一刻之后的出字进度不能再涨。上面的测试检查这两条。2026-12-19 回放 289 次，全部通过，其中 5 次能用出字进度核对复用的结尾。
+2. **影子模式。** 在开发机上打开开关日常使用。底噪算数的听写累计至少 50 次，其中结尾复用（`path=reused` 或 `awaited`）的那些 `lostEnding` 必须全部是 0；有一次不是就不合格，先查那一次的音量曲线。`path=decoded` 的差异来自切点，不丢音频，只统计 `missing` 和 `extra` 占字数的比例，留给第 3 步判断。**没有达标**：2026-12-17 15:53 到 12-19 07:21 跑完影子的 242 次听写里，底噪算数的 142 次，其中结尾复用 38 次，37 次 `lostEnding` 是 0，1 次是 2；其余 104 次 `decoded` 共 12248 字，`missing` 414、`extra` 419，各约 3.4%。另有 44 次影子被下一次听写取消，没有计入。
+   不是 0 的那一次是 12-18 13:29 的 18.6 秒录音（`missing` 3、`extra` 2）：底噪比满幅低 70 dB，说话在 36 到 46 dB，被跳过的最后约 0.5 秒在 61 到 67 dB，没有说话音量的帧。推断是两遍解码在结尾选了不同的字，不是丢了音频；日志不存文字，不能证实。`lostEnding` 分不开这两种情况。
 3. **按真实音量重做回放测量。**（没有做） 「回放」一节的等待时间和字符错误数是用固定阈值、语音备忘录的录音测的，后者比 NoType 实际收到的响两到四倍。把录音衰减到真实听写的音量，用 `RoomNoiseGate` 重测，切点带来的错误数不能比整段解码多。
 
 启用之后仍然存在的代价：切点变多，段尾的 `。` 在切点处变成 `，`（[已知问题 #12](../known-issues.md#12-segment-cuts-cost-some-punctuation)）；每段各自解码，段越短越容易出错（公开集里短于 4 秒的混说错误率 11.54%，4 秒以上 8.52%），所以不满 6 秒不定稿；Auto 模式偶发的空文本段不定稿（[已知问题 #13](../known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)）。
@@ -131,14 +132,20 @@ NOTYPE_R2T2_LOG_REPLAY="$TMPDIR/notype-debug.log" NOTYPE_R2T2_LOG_REPLAY_WAIT=10
 ## 复现回放测量
 
 ```sh
-mkdir -p /tmp/notype-replay && cd ~/Documents/NoType/benchmark-recordings
-for n in S1 S2 S3 S4 S5; do afconvert -f WAVE -d LEI16@16000 -c 1 $n.m4a /tmp/notype-replay/$n.wav; done
-cd -
-NOTYPE_R2T2_REPLAY_DIR=/tmp/notype-replay NOTYPE_R2T2_REPLAY_OUT=/tmp/notype-replay/out.jsonl \
-  swift test --filter R2T2StreamReplayTests
+(
+  set -e
+  d=$(mktemp -d "${TMPDIR%/}/notype-replay.XXXXXX")
+  echo "$d"
+  for n in S1 S2 S3 S4 S5; do
+    ffmpeg -hide_banner -loglevel error -i "$HOME/Documents/NoType/benchmark-recordings/$n.m4a" \
+      -ar 16000 -ac 1 -c:a pcm_s16le "$d/$n.wav"
+  done
+  NOTYPE_R2T2_REPLAY_DIR="$d" NOTYPE_R2T2_REPLAY_OUT="$d/out.jsonl" \
+    timeout 1200 swift test --filter R2T2StreamReplayTests
+)
 ```
 
-按实时回放，一遍约 9 分钟。测量期间用 NoType 听写会和它抢显卡，那几次的计时不可靠。`NOTYPE_R2T2_REPLAY_GAPS` 和 `NOTYPE_R2T2_REPLAY_SEGMENTS` 可以换松手间隔和最短段长。
+从仓库根目录执行，需本机模型和 FFmpeg。实时回放约 9 分钟，期间听写会抢用显卡，重叠的计时不可靠。`NOTYPE_R2T2_REPLAY_GAPS` 和 `NOTYPE_R2T2_REPLAY_SEGMENTS` 可调整松手间隔和最短段长。临时目录含录音副本和带原文的结果，核对后移到废纸篓。
 
 ## 来源
 

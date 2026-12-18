@@ -2,10 +2,9 @@
 
 ## Status
 
-Superseded by [ADR-008](008-qwen3-asr-replaces-whisper.md). The search order, the app-bundle
-fallback, and the shared-versus-private install prompt were all Whisper-specific and are gone;
-Qwen3-ASR resolves to one fixed shared directory. The Core ML specialization cost that motivated
-this ADR does not apply to an ONNX model. Kept for that measurement and its reasoning.
+Superseded by [ADR-008](008-qwen3-asr-replaces-whisper.md). The search order, bundle
+fallback, and Core ML measurements below apply to Whisper. [R2T2](012-r2t2-only-local-engine.md)
+uses a fixed shared directory.
 
 ## Date
 

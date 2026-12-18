@@ -6,27 +6,43 @@ All notable user-facing changes to NoType are recorded here.
 
 ### Added
 
-- The debug log records, for every dictation, how long finishing the recording, transcribing and
-  inserting each took, how loud each tenth of a second of the recording was, and how many
-  characters had been transcribed by which point. None of it says what was said, and no audio is
-  kept.
-- A developer switch, off by default and without a menu item
-  (`defaults write local.yichenlin.noType shadowsPauseDecoding -bool YES`): after each dictation its
-  recording is decoded once more the way decoding at pauses would, and the debug log records whether
-  the two texts agree, in counts only. What is inserted does not change. See ADR-015.
+- Successful copies and insertions log how long each stage took. R2T2 logs levels and
+  transcript lengths without the words. macOS Speech diagnostics may contain the transcript.
+- **Copy Last Transcript** copies the latest dictation without displaying it in the menu.
+  Quitting clears the in-memory copy.
+- An optional [R2T2 shadow test](docs/decisions/015-decode-at-pauses.md) replays the audio
+  in memory with pause decoding. It logs differences between raw transcripts as counts.
+  It is off by default and never supplies the text for insertion.
 
 ### Fixed
 
+- The menu no longer becomes wider when the status or an error is long.
+- **Show Live Transcript** is greyed out while the overlay is off, and deleting the model while
+  recording. Both looked available and did nothing.
 - Pressing stop right as the last word is spoken could cut that word off, mostly in short dictations.
   Recording now goes on until the word is finished, for at most 0.3 s, and the text of a short
   dictation appears up to that much later. Esc still cancels at once. See ADR-016.
 
 ### Changed
 
+- R2T2 keeps streaming audio in memory and allocates a smaller decoding cache that grows for long
+  hotword lists. Live previews space out as the recording grows and stop when you press stop.
+  The microphone still captures the end of the last word.
 - The voice overlay's live text is lighter. The capsule is at most 300 pt wide instead of 440,
   about the newest 17 Chinese characters; older words fade out at its left edge instead of ending in
   `…`; and each new batch of text is typed out over at most half a second instead of appearing at
   once. With Reduce Motion on, a batch appears at once. What is inserted does not change.
+- The menu is shorter and shows current values on the right. Every choice has a line saying what it
+  does. The engine, model, permissions and diagnostics are under **Advanced**; the overlay's
+  switches and durations are under **Overlay**, and durations are picked from a list. **Success
+  Status** is now **Output**. A missing permission shows on the first level. **Disable All** for
+  shortcuts is gone; each shortcut has its own **Remove**. See ADR-017.
+- After stop, the voice overlay keeps the live text, dimmed, beside a spinner until the result appears,
+  instead of clearing it for `转写中…`. `插入中…` and `复制中…`, which only flashed, are gone, and the
+  capsule changes shape smoothly between states.
+- The overlay's waveform moves more at an ordinary speaking volume.
+- Text is inserted about 0.26 s sooner when the target app stayed in front. The fixed waits before
+  pasting now apply only when NoType has to bring that app back to the front first.
 
 ## [0.5.0] - 2026-11-26
 
