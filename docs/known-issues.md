@@ -29,8 +29,10 @@ Three deliberate limits remain:
   that hears only the loudest frames takes the quiet speech after them for silence, so the trimmer
   can cut real speech from a clip that has at least 1s of it after its last loud frame. That has
   not been observed on the non-streaming path; it follows from the rule. Whether the threshold
-  treats a noisy room as speech is not measured either. If a user reports a clipped final word,
-  this threshold is the first thing to check.
+  treats a noisy room as speech is not measured either. If a user reports a clipped final word
+  on this path, this threshold is the first thing to check. Streamed dictation does not trim; there
+  the recording itself has to run to the end of the word
+  ([ADR-016](decisions/016-keep-recording-after-stop.md)).
 
 **Still uncovered.** Nothing skips transcription outright for a clip with no speech-level audio
 anywhere; such a clip is still decoded, and the sign-off hallucination is caught downstream by

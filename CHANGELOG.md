@@ -6,7 +6,7 @@ All notable user-facing changes to NoType are recorded here.
 
 ### Added
 
-- The debug log records, for every dictation, how long stopping the recorder, transcribing and
+- The debug log records, for every dictation, how long finishing the recording, transcribing and
   inserting each took, how loud each tenth of a second of the recording was, and how many
   characters had been transcribed by which point. None of it says what was said, and no audio is
   kept.
@@ -14,6 +14,12 @@ All notable user-facing changes to NoType are recorded here.
   (`defaults write local.yichenlin.noType shadowsPauseDecoding -bool YES`): after each dictation its
   recording is decoded once more the way decoding at pauses would, and the debug log records whether
   the two texts agree, in counts only. What is inserted does not change. See ADR-015.
+
+### Fixed
+
+- Pressing stop right as the last word is spoken could cut that word off, mostly in short dictations.
+  Recording now goes on until the word is finished, for at most 0.3 s, and the text of a short
+  dictation appears up to that much later. Esc still cancels at once. See ADR-016.
 
 ### Changed
 

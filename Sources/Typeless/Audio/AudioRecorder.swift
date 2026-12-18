@@ -3,6 +3,11 @@ import Foundation
 
 protocol AudioRecording: Sendable {
     func startRecording() async throws
+    /// Keeps recording for a moment after the user asked to stop, until the last word is in. Call it
+    /// before `stopRecording` when the recording will be transcribed. A recording still shorter than
+    /// `minimumDuration` is left as it is: waiting would make a mistrigger long enough to transcribe.
+    func captureRestOfSpeech(minimumDuration: TimeInterval) async
+    /// Ends the recording at once.
     func stopRecording() async throws -> RecordedAudioClip
     func recordingLevel(meteringEnabled: Bool) async -> Double
 }
@@ -12,6 +17,7 @@ protocol StreamingAudioRecording: AudioRecording {
 }
 
 extension AudioRecording {
+    func captureRestOfSpeech(minimumDuration: TimeInterval) async {}
     func recordingLevel(meteringEnabled: Bool) async -> Double { 0 }
 }
 
@@ -28,20 +34,28 @@ actor AudioRecorder: StreamingAudioRecording {
     static let clipDirectory: URL = FileManager.default.temporaryDirectory
         .appendingPathComponent("NoType", isDirectory: true)
 
+    /// The longest a recording goes on after stop: the buffer that was being filled, plus the rest
+    /// of one syllable.
+    static let longestTail: Duration = .milliseconds(300)
+
     private var audioRecorder: AVAudioRecorder?
     private let recordingDirectory: URL
     private let makeStreamingCapture: @Sendable (URL, @escaping @Sendable ([Float]) -> Void) throws -> any StreamingAudioCapturing
+    private let longestTail: Duration
     private var streamingCapture: (any StreamingAudioCapturing)?
+    private var tail: RecordingTail?
     private var currentClipURL: URL?
     private var isRecording = false
 
     init(
         recordingDirectory: URL = AudioRecorder.clipDirectory,
+        longestTail: Duration = AudioRecorder.longestTail,
         makeStreamingCapture: @escaping @Sendable (URL, @escaping @Sendable ([Float]) -> Void) throws -> any StreamingAudioCapturing = {
             try StreamingAudioCapture(outputURL: $0, onAudioChunk: $1)
         }
     ) {
         self.recordingDirectory = recordingDirectory
+        self.longestTail = longestTail
         self.makeStreamingCapture = makeStreamingCapture
     }
 
@@ -140,9 +154,14 @@ actor AudioRecorder: StreamingAudioRecording {
             .appendingPathExtension("wav")
 
         do {
-            let capture = try makeStreamingCapture(tempFileURL, onAudioChunk)
+            let tail = RecordingTail()
+            let capture = try makeStreamingCapture(tempFileURL) { samples in
+                tail.hear(samples)
+                onAudioChunk(samples)
+            }
             try capture.start()
             streamingCapture = capture
+            self.tail = tail
             currentClipURL = tempFileURL
             isRecording = true
             AppLogger.log("AudioRecorder.startRecording(streaming): recording to \(tempFileURL.path)")
@@ -152,7 +171,23 @@ actor AudioRecorder: StreamingAudioRecording {
         }
     }
 
+    func captureRestOfSpeech(minimumDuration: TimeInterval) async {
+        guard let tail, tail.duration >= minimumDuration else { return }
+        let clock = ContinuousClock()
+        let requested = clock.now
+        tail.stopRequested()
+        while tail.isOver == false, clock.now - requested < longestTail {
+            // Reaching the recording time limit stops from a task that is already cancelled.
+            do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
+        }
+        AppLogger.log(
+            "AudioRecorder: kept recording \((clock.now - requested).wholeMilliseconds)ms after stop, " +
+            "ended=\(tail.isOver ? "quiet" : "limit")"
+        )
+    }
+
     func stopRecording() async throws -> RecordedAudioClip {
+        tail = nil
         guard let currentClipURL else {
             AppLogger.log("AudioRecorder.stopRecording: missing output file")
             throw AudioSessionError.missingOutputFile

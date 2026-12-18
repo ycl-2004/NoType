@@ -66,9 +66,15 @@ Sources/Typeless/
 人声判断。机制留在 `R2T2StreamPolicy.decodingAtPauses`，停顿由 `RoomNoiseGate` 按录音自己的底噪判断，回放测量、
 测试和影子模式使用。启用要按 ADR-015「启用的条件」的三步来：第 1 步（日志回放）已通过；第 2 步是影子模式，
 开关默认关、没有菜单项，命令在 ADR-015「决定」一节，打开后每次听写在调试日志多记一行 `R2T2: shadow`（日志保留
-5 天、上限 2 MiB）。开发机 `/Applications` 里装的是 `stream-stop-latency` 分支的构建，带影子模式，开关
-2026-12-15 起打开，在收集第 2 步的记录；同一构建还带收窄的实时字幕（ADR-009）。
-上一版（2026-12-15 的构建，带影子模式、440 pt 宽的旧字幕）备份在 `dist/NoType-previous.app`。
+5 天、上限 2 MiB，电脑重启会清空）。第 2 步截至 2026-12-18 10:22 达标：底噪算数的听写 82 次，其中结尾复用 17 次，
+`lostEnding` 全是 0；第 3 步没做。
+
+按停止后录音会多收到最后一个字说完，最多 0.3 秒（[ADR-016](docs/decisions/016-keep-recording-after-stop.md)）。
+自动测试通过，真人说短句还丢不丢字没有验证，YC 在日常试用。
+
+开发机 `/Applications` 里装的是 `stream-stop-latency` 分支的构建（2026-12-18，含 ADR-016），影子模式开着，带收窄的
+实时字幕（ADR-009）。上一版（2026-12-15 的构建，没有 ADR-016）备份在 `dist/NoType-previous.app`，回滚就是退出 NoType、
+用它替换 `/Applications/NoType.app` 再打开。
 
 超过 24 秒的听写切段仍用固定阈值找停顿，实测多数切在说话中间（[已知问题 #2](docs/known-issues.md#2-voice-activity-detection-is-only-used-to-trim-the-tail)），
 没有改。

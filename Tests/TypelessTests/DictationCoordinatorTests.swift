@@ -64,6 +64,57 @@ struct DictationCoordinatorTests {
         #expect(appState.dictationState == .recording)
     }
 
+    /// Stopping waits for the last word before it ends the recording; cancelling has no use for it.
+    @Test(arguments: [true, false])
+    func onlyAStopCapturesTheRestOfTheSpeech(stops: Bool) async {
+        let recorder = StepRecordingAudioRecorder()
+        let coordinator = DictationCoordinator(
+            appState: makeTestAppState(),
+            microphonePermissionManager: StubMicrophonePermissionManager(state: .authorized),
+            accessibilityPermissionManager: StubAccessibilityPermissionManager(trusted: true),
+            audioRecorder: recorder,
+            transcriptionEngine: CallCountingTranscriptionEngine(result: .init(text: "ok")),
+            focusedTextInserter: RecordingFocusedTextInserter(),
+            fallbackTextInserter: StubFallbackInserter(),
+            clipboardStore: StubClipboardStore()
+        )
+
+        await coordinator.toggleDictation()
+        if stops { await coordinator.toggleDictation() } else { await coordinator.cancelDictation() }
+
+        #expect(recorder.steps == (stops ? ["start", "rest", "stop"] : ["start", "stop"]))
+        #expect(recorder.minimumDuration == (stops ? DictationCoordinator.minimumClipDuration : nil))
+    }
+
+    @Test
+    func cancelWhileTheRestOfTheSpeechIsCapturedInsertsNothing() async throws {
+        let appState = makeTestAppState()
+        let recorder = StepRecordingAudioRecorder()
+        let clipboard = StubClipboardStore()
+        try clipboard.setText("previous")
+        let inserter = RecordingFocusedTextInserter()
+        let coordinator = DictationCoordinator(
+            appState: appState,
+            microphonePermissionManager: StubMicrophonePermissionManager(state: .authorized),
+            accessibilityPermissionManager: StubAccessibilityPermissionManager(trusted: true),
+            audioRecorder: recorder,
+            transcriptionEngine: CallCountingTranscriptionEngine(result: .init(text: "should not appear")),
+            focusedTextInserter: inserter,
+            fallbackTextInserter: StubFallbackInserter(),
+            clipboardStore: clipboard
+        )
+        recorder.whileCapturingTheRest = { await coordinator.cancelDictation() }
+
+        await coordinator.toggleDictation()
+        await coordinator.toggleDictation()
+
+        #expect(recorder.steps == ["start", "rest", "stop"])
+        #expect(appState.dictationState == .idle)
+        #expect(appState.voiceOverlayStatus == .cancelled)
+        #expect(inserter.insertedText == nil)
+        #expect(clipboard.text == "previous")
+    }
+
     @Test(arguments: [true, false])
     func cancelWhileTranscribingDiscardsTheResult(engineHonorsCancellation: Bool) async throws {
         let appState = makeTestAppState()
@@ -866,6 +917,27 @@ private final class FixedDurationAudioRecorder: AudioRecording, @unchecked Senda
         }
         started = false
         return RecordedAudioClip(fileURL: URL(fileURLWithPath: "/tmp/fake.wav"), duration: duration)
+    }
+}
+
+/// Records the order the coordinator asks for things in.
+@MainActor
+private final class StepRecordingAudioRecorder: AudioRecording, @unchecked Sendable {
+    private(set) var steps: [String] = []
+    private(set) var minimumDuration: TimeInterval?
+    var whileCapturingTheRest: () async -> Void = {}
+
+    func startRecording() async throws { steps.append("start") }
+
+    func captureRestOfSpeech(minimumDuration: TimeInterval) async {
+        steps.append("rest")
+        self.minimumDuration = minimumDuration
+        await whileCapturingTheRest()
+    }
+
+    func stopRecording() async throws -> RecordedAudioClip {
+        steps.append("stop")
+        return RecordedAudioClip(fileURL: URL(fileURLWithPath: "/tmp/fake.wav"), duration: 1)
     }
 }
 

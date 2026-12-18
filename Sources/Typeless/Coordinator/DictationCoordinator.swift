@@ -329,6 +329,8 @@ final class DictationCoordinator {
         let stopRequested = clock.now
 
         do {
+            await audioRecorder.captureRestOfSpeech(minimumDuration: Self.minimumClipDuration)
+            let speechCaptured = clock.now
             let clip = try await audioRecorder.stopRecording()
             let recorderStopped = clock.now
             // Runs on every exit from this scope, so a failed transcription cannot leak the audio.
@@ -402,7 +404,8 @@ final class DictationCoordinator {
             // The wait the user feels after stopping, split by stage.
             AppLogger.log(
                 "stopDictation: timing audio=\(clip.duration.map { String(format: "%.2f", $0) } ?? "n/a")s " +
-                    "recorder=\((recorderStopped - stopRequested).wholeMilliseconds)ms " +
+                    "rest=\((speechCaptured - stopRequested).wholeMilliseconds)ms " +
+                    "recorder=\((recorderStopped - speechCaptured).wholeMilliseconds)ms " +
                     "transcribe=\((transcribed - recorderStopped).wholeMilliseconds)ms " +
                     "insert=\((inserted - transcribed).wholeMilliseconds)ms " +
                     "total=\((inserted - stopRequested).wholeMilliseconds)ms"
