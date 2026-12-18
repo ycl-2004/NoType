@@ -22,7 +22,8 @@ After stop the live text stays, dimmed, beside a spinner until the outcome repla
 the transcript takes about a second, and up to three for a long dictation; clearing the words for
 that long looks as if they were lost. What stays is the last live text, so it can lack the last few
 words said. Without live text the spinner has the label `转写中…`. Inserting or copying has no label of
-its own: it takes 0.1 to 0.3 s, and a label that short only flashed.
+its own: it takes well under 0.1 s, or about 0.3 s when the target app has to be brought back to the
+front, and a label that short only flashed.
 
 One session keeps one hosted view, so the capsule moves to the shape of its next status over 0.18 s.
 What leaves goes at once and what replaces it fades in; fading both drew old words through new ones.

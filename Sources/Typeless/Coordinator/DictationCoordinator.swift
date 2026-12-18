@@ -537,9 +537,11 @@ final class DictationCoordinator {
         NSWorkspace.shared.frontmostApplication
     }
 
+    /// Nothing to wait for when the target app never left the front, which is the usual dictation.
     private func reactivateTargetApplicationIfNeeded() {
         guard let targetApplication,
-              targetApplication != NSRunningApplication.current else {
+              targetApplication != NSRunningApplication.current,
+              targetApplication != NSWorkspace.shared.frontmostApplication else {
             return
         }
 
@@ -552,6 +554,7 @@ final class DictationCoordinator {
             RunLoop.current.run(until: Date().addingTimeInterval(0.03))
         }
 
-        RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        // An app can be frontmost before its window has keyboard focus back.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.26))
     }
 }
