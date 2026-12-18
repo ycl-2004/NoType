@@ -20,8 +20,9 @@ final class AppState: ObservableObject {
 
     @Published var dictationState: DictationState = .idle
     @Published var lastError: DictationError?
-    @Published var statusText = "Idle"
-    @Published var lastTranscriptPreview: String?
+    @Published var statusText = "Ready"
+    /// Kept in memory only, so the menu can copy it again.
+    @Published private(set) var lastTranscript: String?
     @Published var lastDebugMessage: String?
     @Published private(set) var voiceOverlayStatus: VoiceOverlayStatus = .hidden
     @Published private(set) var voiceAudioLevels: [Double] = Array(repeating: 0, count: 5)
@@ -115,28 +116,33 @@ final class AppState: ObservableObject {
         recognitionModeShortcuts = Self.loadShortcuts(from: userDefaults, key: DefaultsKey.recognitionModeShortcuts) ?? []
     }
 
-    func update(for state: DictationState) {
+    /// `outcome` is what the overlay shows for a session that has ended. Passing it here rather than
+    /// setting it afterwards keeps the overlay from being hidden in between.
+    func update(for state: DictationState, outcome: VoiceOverlayStatus = .hidden) {
         dictationState = state
         if state != .recording { resetVoiceAudioLevels() }
-        if state != .recording { liveTranscriptPreview = nil }
+        // The live text stays on show until the session's outcome replaces it.
+        switch state {
+        case .recording, .transcribing, .inserting: break
+        case .idle, .error: liveTranscriptPreview = nil
+        }
         voiceOverlayStatus = switch state {
-        case .idle: .hidden
+        case .idle: outcome
         case .recording: .recording
-        case .transcribing: .transcribing
-        case .inserting: selectedSuccessStatusMode == .transcriptCopied ? .copying : .inserting
+        case .transcribing, .inserting: .transcribing
         case let .error(error): .failure(error)
         }
         statusText = switch state {
         case .idle:
-            "Idle"
+            "Ready"
         case .recording:
-            "Recording..."
+            "Recording…"
         case .transcribing:
-            "Transcribing..."
+            "Transcribing…"
         case .inserting:
-            "Inserting text..."
+            "Inserting…"
         case let .error(error):
-            error.userMessage
+            error.statusText
         }
         onChange?()
     }
@@ -170,9 +176,8 @@ final class AppState: ObservableObject {
         voiceAudioLevels = Array(repeating: 0, count: 5)
     }
 
-    func setTranscriptPreview(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        lastTranscriptPreview = trimmed.isEmpty ? nil : String(trimmed.prefix(120))
+    func setLastTranscript(_ text: String) {
+        lastTranscript = text
         onChange?()
     }
 
@@ -223,10 +228,6 @@ final class AppState: ObservableObject {
         dictationShortcuts.remove(at: index)
     }
 
-    func disableDictationShortcuts() {
-        dictationShortcuts = []
-    }
-
     func addRecognitionModeShortcut(_ shortcut: ShortcutBinding) {
         guard recognitionModeShortcuts.contains(where: { $0.conflicts(with: shortcut) }) == false else { return }
         recognitionModeShortcuts.append(shortcut)
@@ -235,18 +236,6 @@ final class AppState: ObservableObject {
     func removeRecognitionModeShortcut(at index: Int) {
         guard recognitionModeShortcuts.indices.contains(index) else { return }
         recognitionModeShortcuts.remove(at: index)
-    }
-
-    func disableRecognitionModeShortcuts() {
-        recognitionModeShortcuts = []
-    }
-
-    var dictationShortcutMenuTitle: String {
-        shortcutMenuTitle(for: dictationShortcuts)
-    }
-
-    var recognitionModeShortcutMenuTitle: String {
-        shortcutMenuTitle(for: recognitionModeShortcuts)
     }
 
     /// A saved preference for macOS Speech is ignored on a Mac that cannot run it, so moving a
@@ -272,16 +261,5 @@ final class AppState: ObservableObject {
     private func saveShortcuts(_ shortcuts: [ShortcutBinding], key: String) {
         guard let data = try? JSONEncoder().encode(shortcuts) else { return }
         userDefaults.set(data, forKey: key)
-    }
-
-    private func shortcutMenuTitle(for shortcuts: [ShortcutBinding]) -> String {
-        switch shortcuts.count {
-        case 0:
-            "Off"
-        case 1:
-            shortcuts[0].menuTitle
-        default:
-            "\(shortcuts.count) Shortcuts"
-        }
     }
 }

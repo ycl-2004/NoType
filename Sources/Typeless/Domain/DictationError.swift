@@ -10,6 +10,25 @@ enum DictationError: Error, Equatable {
 }
 
 extension DictationError {
+    /// What the menu's status line says. `userMessage` can carry a reason of any length, and the
+    /// menu is as wide as its longest line.
+    var statusText: String {
+        switch self {
+        case .microphonePermissionRequired:
+            "Needs microphone"
+        case .accessibilityPermissionRequired:
+            "Needs accessibility"
+        case .noRecordedAudio:
+            "No audio captured"
+        case .invalidAudioInput:
+            "No audio input"
+        case .transcriptionFailed:
+            "Transcription failed"
+        case .insertionFailed:
+            "Insertion failed"
+        }
+    }
+
     var userMessage: String {
         switch self {
         case .microphonePermissionRequired:

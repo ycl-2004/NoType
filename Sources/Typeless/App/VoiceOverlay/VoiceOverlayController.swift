@@ -15,6 +15,7 @@ final class VoiceOverlayController {
     private var dismissalTask: Task<Void, Never>?
     private var status: VoiceOverlayStatus = .hidden
     private var enabled: Bool
+    private var content: NSHostingView<VoiceOverlayView>?
     private var display: NSScreen?
     private var timing: VoiceOverlayTiming
     private var resultStartedAt: ContinuousClock.Instant?
@@ -103,7 +104,16 @@ final class VoiceOverlayController {
             panel.orderOut(nil)
             return
         }
-        panel.contentView = NSHostingView(rootView: VoiceOverlayView(appState: appState, status: status))
+        let view = VoiceOverlayView(appState: appState, status: status)
+        if panel.isVisible, let content {
+            // The same view with a new status, so the capsule moves to its new shape.
+            content.rootView = view
+        } else {
+            // A fresh view, so a new session does not start from the last one's outcome.
+            let content = NSHostingView(rootView: view)
+            self.content = content
+            panel.contentView = content
+        }
         positionPanel()
         panel.alphaValue = 1
         panel.orderFrontRegardless()

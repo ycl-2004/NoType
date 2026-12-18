@@ -1,6 +1,6 @@
 import Foundation
 
-enum DictationRecognitionLanguage: String, CaseIterable, Equatable {
+enum DictationRecognitionLanguage: String, MenuOption {
     case mixed
     case english
     case chinese
@@ -13,6 +13,17 @@ enum DictationRecognitionLanguage: String, CaseIterable, Equatable {
             "English"
         case .chinese:
             "中文优先"
+        }
+    }
+
+    var menuDetail: String {
+        switch self {
+        case .mixed:
+            "Detects the language as you speak"
+        case .english:
+            "For speech mostly in English"
+        case .chinese:
+            "For Chinese with some English words"
         }
     }
 

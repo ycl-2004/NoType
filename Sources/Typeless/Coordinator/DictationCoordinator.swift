@@ -13,9 +13,9 @@ final class DictationCoordinator {
             case .usedSelectedMode:
                 ""
             case .copiedBecauseTargetChanged:
-                "Original chat changed, transcript copied"
+                "Copied, not inserted"
             case .copiedBecauseInsertionWasUncertain:
-                "Insertion uncertain, transcript copied"
+                "Copied, check text"
             }
         }
 
@@ -208,7 +208,7 @@ final class DictationCoordinator {
                 staleClip.deleteFile()
             }
             appState.update(for: .idle)
-            appState.statusText = "Ready — press again to dictate"
+            appState.statusText = "Ready, press again"
             appState.setDebugMessage("Discarded a stale recording session; ready to start again")
         } catch AudioSessionError.invalidInputFormat {
             activeStreamingEngine?.cancelStreaming()
@@ -260,9 +260,8 @@ final class DictationCoordinator {
 
     private func finishCancelled() {
         cancellationRequested = false
-        appState.update(for: .idle)
+        appState.update(for: .idle, outcome: .cancelled)
         appState.statusText = "Cancelled"
-        appState.setVoiceOverlayStatus(.cancelled)
         appState.setDebugMessage("Dictation cancelled; nothing inserted and the clipboard was left untouched")
         AppLogger.log("cancelDictation: session cancelled")
     }
@@ -311,9 +310,8 @@ final class DictationCoordinator {
     /// Ends the session without inserting anything and, critically, without touching the
     /// clipboard — overwriting it with an empty string would destroy whatever the user had copied.
     private func finishWithoutInserting(statusText: String, debugMessage: String) {
-        appState.update(for: .idle)
+        appState.update(for: .idle, outcome: .noSpeech)
         appState.statusText = statusText
-        appState.setVoiceOverlayStatus(.noSpeech)
         appState.setDebugMessage(debugMessage)
         AppLogger.log("stopDictation: \(debugMessage)")
     }
@@ -341,7 +339,7 @@ final class DictationCoordinator {
                 activeStreamingEngine?.cancelStreaming()
                 activeStreamingEngine = nil
                 finishWithoutInserting(
-                    statusText: "Too short, nothing captured",
+                    statusText: "Too short",
                     debugMessage: "Clip was \(String(format: "%.2f", duration))s, below the \(Self.minimumClipDuration)s minimum; skipped transcription"
                 )
                 return
@@ -384,21 +382,18 @@ final class DictationCoordinator {
                 return
             }
 
-            appState.setTranscriptPreview(transcript.text)
+            appState.setLastTranscript(transcript.text)
             appState.update(for: .inserting)
             AppLogger.log("stopDictation: transcript length=\(transcript.text.count)")
             let insertOutcome = try insert(transcript.text)
             let inserted = clock.now
-            appState.update(for: .idle)
+            let onlyCopied = insertOutcome == .copiedBecauseTargetChanged
+                || insertOutcome == .copiedBecauseInsertionWasUncertain
+                || appState.selectedSuccessStatusMode == .transcriptCopied
+            appState.update(for: .idle, outcome: onlyCopied ? .copied : .inserted)
             appState.statusText = insertOutcome == .usedSelectedMode
                 ? appState.selectedSuccessStatusMode.statusText
                 : insertOutcome.statusText
-            appState.setVoiceOverlayStatus(
-                insertOutcome == .copiedBecauseTargetChanged
-                    || insertOutcome == .copiedBecauseInsertionWasUncertain
-                    || appState.selectedSuccessStatusMode == .transcriptCopied
-                    ? .copied : .inserted
-            )
             appState.setDebugMessage(insertOutcome.debugMessage)
             AppLogger.log("stopDictation: transcript copied or inserted")
             // The wait the user feels after stopping, split by stage.

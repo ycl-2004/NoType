@@ -1,6 +1,6 @@
 import Foundation
 
-enum ChineseScriptPreference: String, CaseIterable, Equatable {
+enum ChineseScriptPreference: String, MenuOption {
     case followModel
     case simplified
     case traditional
@@ -8,11 +8,22 @@ enum ChineseScriptPreference: String, CaseIterable, Equatable {
     var menuTitle: String {
         switch self {
         case .followModel:
-            "Follow model"
+            "As Recognized"
         case .simplified:
             "简体"
         case .traditional:
             "繁體"
+        }
+    }
+
+    var menuDetail: String {
+        switch self {
+        case .followModel:
+            "Whatever the model writes"
+        case .simplified:
+            "Always Simplified"
+        case .traditional:
+            "Always Traditional"
         }
     }
 

@@ -1,29 +1,41 @@
 import Foundation
 
-enum DictationSuccessStatusMode: String, CaseIterable, Equatable {
+/// Where a finished transcript goes.
+enum DictationSuccessStatusMode: String, MenuOption {
     case both
-    case transcriptCopied
     case transcriptInserted
+    case transcriptCopied
 
     var menuTitle: String {
         switch self {
         case .both:
-            "Both"
-        case .transcriptCopied:
-            "Transcript Copied"
+            "Insert + Copy"
         case .transcriptInserted:
-            "Transcript Inserted"
+            "Insert Only"
+        case .transcriptCopied:
+            "Copy Only"
+        }
+    }
+
+    var menuDetail: String {
+        switch self {
+        case .both:
+            "At the cursor, and on the clipboard"
+        case .transcriptInserted:
+            "Uses the clipboard only if it has to"
+        case .transcriptCopied:
+            "You paste it yourself"
         }
     }
 
     var statusText: String {
         switch self {
         case .both:
-            "Transcript copied and inserted"
-        case .transcriptCopied:
-            "Transcript copied"
+            "Inserted and copied"
         case .transcriptInserted:
-            "Transcript inserted"
+            "Inserted"
+        case .transcriptCopied:
+            "Copied"
         }
     }
 }

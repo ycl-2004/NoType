@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import Typeless
@@ -25,7 +26,8 @@ struct DictationCoordinatorTests {
         #expect(engine.transcribeCallCount == 0)
         #expect(clipboard.text == "previous")
         #expect(appState.lastError != nil)
-        #expect(appState.statusText.contains("Audio capture failed"))
+        #expect(appState.statusText == "Transcription failed")
+        #expect(appState.lastError?.userMessage.contains("Audio capture failed") == true)
     }
 
     @Test
@@ -249,7 +251,7 @@ struct DictationCoordinatorTests {
         #expect(engine.transcribeCallCount == 0)
         #expect(clipboard.text == "previous clipboard")
         #expect(appState.dictationState == .idle)
-        #expect(appState.statusText == "Too short, nothing captured")
+        #expect(appState.statusText == "Too short")
     }
 
     @Test
@@ -465,13 +467,17 @@ struct DictationCoordinatorTests {
         )
         appState.update(for: .recording)
         try? await recorder.startRecording()
+        var overlay: [VoiceOverlayStatus] = []
+        let subscription = appState.$voiceOverlayStatus.removeDuplicates().sink { overlay.append($0) }
+        defer { subscription.cancel() }
 
         await coordinator.toggleDictation()
 
         #expect(appState.dictationState == .idle)
         #expect(fallback.pastedText == "Hello 你好")
         #expect(clipboardStore.text == "Hello 你好")
-        #expect(appState.voiceOverlayStatus == .inserted)
+        // The overlay goes straight from waiting to the outcome, without being hidden in between.
+        #expect(overlay == [.recording, .transcribing, .inserted])
     }
 
     @Test
@@ -595,7 +601,7 @@ struct DictationCoordinatorTests {
 
         #expect(focusedTextInserter.insertedIntoCapturedTargetText == nil)
         #expect(focusedTextInserter.insertedText == nil)
-        #expect(appState.statusText == "Original chat changed, transcript copied")
+        #expect(appState.statusText == "Copied, not inserted")
     }
 
     @Test(arguments: [DictationSuccessStatusMode.both, .transcriptInserted])
@@ -654,7 +660,7 @@ struct DictationCoordinatorTests {
         await coordinator.toggleDictation()
 
         #expect(clipboardStore.text == "Hello 你好")
-        #expect(appState.statusText == "Original chat changed, transcript copied")
+        #expect(appState.statusText == "Copied, not inserted")
         #expect(appState.lastDebugMessage == "Original input changed during dictation; transcript copied to clipboard")
         #expect(appState.voiceOverlayStatus == .copied)
     }
@@ -678,7 +684,7 @@ struct DictationCoordinatorTests {
 
         await coordinator.toggleDictation()
 
-        #expect(appState.statusText == "Transcript copied")
+        #expect(appState.statusText == "Copied")
         #expect(appState.voiceOverlayStatus == .copied)
     }
 
@@ -762,7 +768,7 @@ struct DictationCoordinatorTests {
         #expect(fallback.pastedText == "Hello 你好")
         #expect(fallback.preserveClipboard == true)
         #expect(clipboardStore.text == nil)
-        #expect(appState.statusText == "Transcript inserted")
+        #expect(appState.statusText == "Inserted")
     }
 
     @Test
@@ -789,7 +795,7 @@ struct DictationCoordinatorTests {
 
         #expect(clipboardStore.text == "Hello 你好")
         #expect(fallback.pastedText == nil)
-        #expect(appState.statusText == "Insertion uncertain, transcript copied")
+        #expect(appState.statusText == "Copied, check text")
         #expect(appState.voiceOverlayStatus == .copied)
     }
 

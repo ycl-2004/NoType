@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Testing
 @testable import Typeless
 
@@ -66,6 +67,15 @@ struct VoiceOverlayTests {
         #expect(AudioRecorder.normalizedLevel(decibels: .nan) == 0)
     }
 
+    /// Levels from logged dictations at the built-in microphone: room noise at -60 and below, the
+    /// middle of speech at -40, its loudest hundredth at -28.
+    @Test
+    func ordinarySpeechUsesMostOfTheWaveformAndRoomNoiseNone() {
+        #expect(AudioRecorder.normalizedLevel(decibels: -60) == 0)
+        #expect((0.35...0.65).contains(AudioRecorder.normalizedLevel(decibels: -40)))
+        #expect((0.7..<1).contains(AudioRecorder.normalizedLevel(decibels: -28)))
+    }
+
     @Test
     func bottomCenterPlacementRespectsDockAndSecondaryScreenCoordinates() {
         let screen = NSRect(x: -1920, y: 90, width: 1920, height: 990)
@@ -76,22 +86,10 @@ struct VoiceOverlayTests {
     }
 
     @Test
-    func menuUsesEnglishOverlayLabelsAndParsesCustomDurations() throws {
-        let state = makeOverlayState()
-        let controller = MenuBarController(appState: state, coordinator: DictationCoordinator(appState: state))
-        let menu = controller.voiceOverlayTimingMenu()
-        #expect(menu.items.map(\.title) == ["Completion: 1.5 seconds…", "Failure: 1.5 seconds…"])
-        #expect(VoiceOverlayTiming.inputText(for: 0) == "0")
-        #expect(VoiceOverlayTiming.inputText(for: 1.5) == "1.5")
-        #expect(VoiceOverlayTiming.parse("2.75") == 2.75)
-        #expect(VoiceOverlayTiming.parse("2,75") == 2.75)
-        #expect(VoiceOverlayTiming.parse("5.1") == nil)
-        #expect(VoiceOverlayTiming.parse("not a number") == nil)
-        #expect(DictationRecognitionLanguage.english.menuTitle == "English")
-        #expect(DictationRecognitionLanguage.chinese.menuTitle == "中文优先")
-        let toggle = try #require(controller.makeMenu().items.first { $0.title == "Show Voice Overlay" })
-        #expect(NSApplication.shared.sendAction(try #require(toggle.action), to: toggle.target, from: toggle))
-        #expect(!state.showsVoiceOverlay)
+    func offeredDurationsIncludeOneSavedAsSomethingElse() {
+        #expect(VoiceOverlayTiming.choices(including: 1.5) == [0, 0.5, 1, 1.5, 2, 3, 5])
+        #expect(VoiceOverlayTiming.choices(including: 2.75) == [0, 0.5, 1, 1.5, 2, 2.75, 3, 5])
+        #expect([0, 1, 2.75].map(VoiceOverlayTiming.label) == ["Hidden", "1 second", "2.75 seconds"])
     }
 
     @Test
@@ -127,13 +125,23 @@ struct VoiceOverlayTests {
     }
 
     @Test
-    func liveTranscriptPreviewIsDisplayOnlyAndClearsOutsideRecording() {
-        let state = makeOverlayState()
-        state.update(for: .recording)
-        state.setLiveTranscript("  hello from the live buffer  ")
-        #expect(state.liveTranscriptPreview == "hello from the live buffer")
-        state.update(for: .transcribing)
-        #expect(state.liveTranscriptPreview == nil)
+    func liveTranscriptStaysUntilTheOutcomeReplacesIt() {
+        for (end, outcome) in [(DictationState.idle, VoiceOverlayStatus.inserted), (.idle, .cancelled), (.error(.insertionFailed("test")), .insertionFailed)] {
+            let state = makeOverlayState()
+            var shown: [VoiceOverlayStatus] = []
+            let subscription = state.$voiceOverlayStatus.removeDuplicates().dropFirst().sink { shown.append($0) }
+            state.update(for: .recording)
+            state.setLiveTranscript("  hello from the live buffer  ")
+            for waiting in [DictationState.transcribing, .inserting] {
+                state.update(for: waiting)
+                #expect(state.liveTranscriptPreview == "hello from the live buffer")
+            }
+            state.update(for: end, outcome: outcome)
+            #expect(state.liveTranscriptPreview == nil)
+            // One wait, then the outcome: no separate insertion step and no hidden gap.
+            #expect(shown == [.recording, .transcribing, outcome])
+            subscription.cancel()
+        }
     }
 }
 
@@ -156,6 +164,22 @@ struct VoiceOverlayWindowTests {
         #expect(!controller.panel.isVisible)
         state.showsVoiceOverlay = true
         #expect(controller.panel.isVisible)
+    }
+
+    @Test
+    func oneSessionKeepsOneViewAndTheNextStartsFresh() {
+        let state = makeOverlayState()
+        let controller = VoiceOverlayController(appState: state)
+        defer { controller.close() }
+        state.update(for: .recording)
+        let first = controller.panel.contentView
+        state.update(for: .transcribing)
+        state.update(for: .idle, outcome: .inserted)
+        #expect(controller.panel.contentView === first)
+        state.setVoiceOverlayStatus(.hidden)
+        #expect(!controller.panel.isVisible)
+        state.update(for: .recording)
+        #expect(controller.panel.contentView !== first)
     }
 
     @Test
@@ -231,9 +255,11 @@ struct VoiceOverlayWindowTests {
         let controller = VoiceOverlayController(appState: state)
         defer { controller.close() }
         state.update(for: .recording)
-        for level in [0.25, 0.6, 0.95, 0.65, 0.35] { state.appendVoiceAudioLevel(level) }
-        func capture(_ name: String) async throws {
-            try await Task.sleep(for: .milliseconds(250))
+        for decibels: Float in [-47, -40, -30, -36, -43] {
+            state.appendVoiceAudioLevel(AudioRecorder.normalizedLevel(decibels: decibels))
+        }
+        func capture(_ name: String, after wait: Duration = .milliseconds(250)) async throws {
+            try await Task.sleep(for: wait)
             let view = try #require(controller.panel.contentView)
             view.layoutSubtreeIfNeeded()
             let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -250,6 +276,14 @@ struct VoiceOverlayWindowTests {
         state.setLiveTranscript("我们现在先把这几个小问题改完，然后再看语义清洗要不要做，最后这一句应该完整显示在右边")
         try await Task.sleep(for: LiveTranscriptReveal.duration)
         try await capture("recordingWithLiveTranscript")
+        // After stop the same words wait, dimmed, and the capsule moves to the outcome's shape.
+        state.update(for: .transcribing)
+        try await capture("transcribingWithLiveTranscript-060ms", after: .milliseconds(60))
+        try await capture("transcribingWithLiveTranscript")
+        try await capture("transcribingWithLiveTranscript-later", after: .milliseconds(700))
+        state.update(for: .idle, outcome: .inserted)
+        try await capture("insertedAfterLiveTranscript-060ms", after: .milliseconds(60))
+        try await capture("insertedAfterLiveTranscript")
         for status in [VoiceOverlayStatus.transcribing, .inserted, .copied, .cancelled, .insertionFailed] {
             state.setVoiceOverlayStatus(status)
             try await capture("\(status)")

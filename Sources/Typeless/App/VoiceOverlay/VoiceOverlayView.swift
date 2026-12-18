@@ -16,6 +16,17 @@ struct VoiceOverlayView: View {
         height: capsuleHeight + 2 * shadowMargin
     )
 
+    /// What leaves goes at once and what replaces it fades in: fading both drew the old words through
+    /// the new ones.
+    private static let replacement = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
+
+    /// What has been heard so far. It stays after stop, dimmed, until the outcome replaces it, so the
+    /// wait for the transcript does not look as if the words were lost.
+    private var liveText: String? {
+        guard appState.showsLiveTranscript, status == .recording || status == .transcribing else { return nil }
+        return appState.liveTranscriptPreview
+    }
+
     private var accent: Color {
         if status.isFailure { return Color(red: 0.96, green: 0.51, blue: 0.45) }
         if status == .inserted || status == .copied { return Color(red: 0.48, green: 0.81, blue: 0.63) }
@@ -25,15 +36,19 @@ struct VoiceOverlayView: View {
     var body: some View {
         HStack(spacing: 10) {
             indicator
-            // While recording, the moving waveform already says "listening"; a text label beside it
-            // only repeated that. The capsule shows the waveform alone, or the waveform and the live
-            // text.
-            if status != .recording {
+                .transition(Self.replacement)
+            // The moving waveform already says "listening" and the spinner "working", so neither needs
+            // a label beside the live text. The waveform needs none on its own either.
+            if let liveText {
+                LiveTranscriptText(text: liveText)
+                    .opacity(status == .recording ? 1 : 0.55)
+                    .transition(Self.replacement)
+            } else if status != .recording {
                 Text(status.text)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
-            } else if appState.showsLiveTranscript, let text = appState.liveTranscriptPreview {
-                LiveTranscriptText(text: text)
+                    .fixedSize()
+                    .transition(Self.replacement)
             }
         }
         .padding(.horizontal, 16)
@@ -47,6 +62,8 @@ struct VoiceOverlayView: View {
                 Capsule().fill(Color(red: 0.10, green: 0.11, blue: 0.14)).padding(1)
             }
         }
+        .clipShape(Capsule())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: status)
         .compositingGroup()
         .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
         // Proposing the maximum width lets short content hug while long live text loses its start.

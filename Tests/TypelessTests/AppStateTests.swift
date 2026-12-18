@@ -24,7 +24,7 @@ struct AppStateTests {
 
         appState.update(for: .recording)
 
-        #expect(appState.statusText == "Recording...")
+        #expect(appState.statusText == "Recording…")
     }
 
     @Test
@@ -166,7 +166,7 @@ struct AppStateTests {
         #expect(restoredState.recognitionModeShortcuts == [first])
 
         restoredState.removeDictationShortcut(at: 0)
-        restoredState.disableRecognitionModeShortcuts()
+        restoredState.removeRecognitionModeShortcut(at: 0)
         #expect(restoredState.dictationShortcuts == [second])
         #expect(restoredState.recognitionModeShortcuts.isEmpty)
     }

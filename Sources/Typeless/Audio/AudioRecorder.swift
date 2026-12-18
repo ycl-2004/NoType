@@ -75,10 +75,15 @@ actor AudioRecorder: StreamingAudioRecording {
         return Self.normalizedLevel(decibels: audioRecorder.averagePower(forChannel: 0))
     }
 
+    /// The levels, in dBFS, that the waveform's lowest and highest bars stand for. Speech is nowhere
+    /// near full scale: at the built-in microphone it is around -40, so a range that ran to 0 left
+    /// the bars almost still. Room noise stays below the range. See ADR-009.
+    static let waveformRange: ClosedRange<Double> = -55 ... -20
+
     static func normalizedLevel(decibels: Float) -> Double {
         guard decibels.isFinite else { return 0 }
-        // Gate background hiss and expand normal speech into the small waveform's range.
-        return pow(min(1, max(0, (Double(decibels) + 55) / 55)), 1.5)
+        let range = waveformRange
+        return min(1, max(0, (Double(decibels) - range.lowerBound) / (range.upperBound - range.lowerBound)))
     }
 
     /// Clears clips a previous run failed to delete, e.g. after a crash during transcription.

@@ -17,29 +17,16 @@ enum LocalModelReadiness: Equatable {
         }
     }
 
-    var detailText: String {
+    var detailText: String? {
         switch self {
         case .waiting:
-            "It will prepare automatically when needed."
+            "Loads when it is needed"
         case .preparing:
-            "Preparing for dictation. The first setup may take a few minutes."
+            "The first setup takes a few minutes"
         case .ready:
-            "Ready for dictation."
+            nil
         case .failed:
-            "Couldn’t prepare the speech model. Try again or view the debug log."
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .waiting:
-            "circle.dotted"
-        case .preparing:
-            "hourglass"
-        case .ready:
-            "checkmark.circle.fill"
-        case .failed:
-            "exclamationmark.triangle.fill"
+            "Try again, or view the debug log"
         }
     }
 

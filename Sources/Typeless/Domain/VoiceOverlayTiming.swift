@@ -16,25 +16,16 @@ struct VoiceOverlayTiming: Equatable {
         return status.isFailure ? failureDuration : successDuration
     }
 
+    /// The durations the menu offers, with `current` among them when it was saved as something else.
+    static func choices(including current: Double) -> [Double] {
+        let offered = [0, 0.5, 1, 1.5, 2, 3, maximumDuration]
+        return offered.contains(current) ? offered : (offered + [current]).sorted()
+    }
+
     static func label(for seconds: Double) -> String {
-        let formatted = inputText(for: seconds)
-        return seconds == 0 ? "Hidden (0 seconds)" : "\(formatted) seconds"
-    }
-
-    static func inputText(for seconds: Double) -> String {
-        String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), seconds)
-    }
-
-    static func parse(_ input: String) -> Double? {
-        let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ",", with: ".")
-        guard normalized.isEmpty == false,
-              let value = Double(normalized),
-              value.isFinite,
-              (0...maximumDuration).contains(value) else {
-            return nil
-        }
-        return value
+        if seconds == 0 { return "Hidden" }
+        let number = String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), seconds)
+        return seconds == 1 ? "\(number) second" : "\(number) seconds"
     }
 
     private static func clamp(_ value: Double) -> Double {

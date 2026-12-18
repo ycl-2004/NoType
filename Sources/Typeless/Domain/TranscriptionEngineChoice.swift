@@ -6,7 +6,7 @@ import Foundation
 ///   language itself, handles mixed Chinese and English, and transcribes while the user speaks.
 /// - `appleSpeech` is faster for single-language dictation, but a transcriber is built for exactly
 ///   one language. It cannot detect what is being spoken.
-enum TranscriptionEngineChoice: String, CaseIterable, Equatable {
+enum TranscriptionEngineChoice: String, MenuOption {
     case r2t2
     case appleSpeech
 
@@ -35,7 +35,16 @@ enum TranscriptionEngineChoice: String, CaseIterable, Equatable {
         case .r2t2:
             "R2T2 Streaming"
         case .appleSpeech:
-            "macOS Speech (fast)"
+            "macOS Speech"
+        }
+    }
+
+    var menuDetail: String {
+        switch self {
+        case .r2t2:
+            "Chinese and English, also mixed"
+        case .appleSpeech:
+            "Faster, one language at a time"
         }
     }
 
