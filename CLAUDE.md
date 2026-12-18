@@ -7,12 +7,9 @@ Swift 6.1 + SwiftPM，无 Xcode 工程文件。仓库目录名是 `Typeless`，�
 
 ```bash
 swift build          # 构建
-swift test           # 全量测试，约 1 秒
+swift test           # 全量测试，约 4 秒（不含编译）；可加 --filter
 ./scripts/build_app.sh   # 打成 dist/NoType.app
 ```
-
-`swift test --filter` 现在可以用。它以前会弄坏构建（原 known-issues #8），根因是
-`Vendor/WhisperKit-main/` 被拉进依赖图；那个目录已随 WhisperKit 一起删除。
 
 ## 技术栈与结构
 
@@ -55,8 +52,8 @@ Sources/Typeless/
 
 已发布 0.5.0（2026-11-26，`v0.5.0` 标签）：R2T2 成为唯一本地引擎、热词、Esc 取消、浮窗简化、
 分段标点修复、R2T2 启动校验按文件身份缓存，详见 `CHANGELOG.md`。公开发布包是 ad-hoc 签名（开发
-证书的签名会带出 YC 的邮箱，所以不用于公开包）；`/Applications` 里装的是同一份代码的开发证书
-签名版。
+证书的签名会带出 YC 的邮箱，所以不用于公开包）。0.5.0 之后的改动在本地分支 `stream-stop-latency`，
+没有推送，也没有合并到 `main`。
 
 日常听写以中文为主。本机[继续使用 R2T2](docs/decisions/014-keep-r2t2-for-dictation.md)，中文优先、简体，加载 14 个热词。
 新安装默认识别模式是 Auto（中英混说）。日常体验可接受，[Auto 空转写](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
@@ -64,10 +61,9 @@ Sources/Typeless/
 
 停顿时先解码（[ADR-015](docs/decisions/015-decode-at-pauses.md)）不启用：日常听写是整段解码，插入的文字不依赖
 人声判断。机制留在 `R2T2StreamPolicy.decodingAtPauses`，停顿由 `RoomNoiseGate` 按录音自己的底噪判断，回放测量、
-测试和影子模式使用。启用要按 ADR-015「启用的条件」的三步来：第 1 步（日志回放）已通过；第 2 步是影子模式，
-开关默认关、没有菜单项，命令在 ADR-015「决定」一节，打开后每次听写在调试日志多记一行 `R2T2: shadow`（日志保留
-5 天、上限 2 MiB，电脑重启会清空）。第 2 步截至 2026-12-18 10:22 达标：底噪算数的听写 82 次，其中结尾复用 17 次，
-`lostEnding` 全是 0；第 3 步没做。
+测试和影子模式使用。启用要按 ADR-015「启用的条件」的三步来：第 1、2 步已达标（2026-12-18），第 3 步没做。
+影子模式的开关命令在 ADR-015「决定」一节。调试日志 `$TMPDIR/notype-debug.log` 保留 5 天、上限 2 MiB，重启电脑会清空，
+要用的结论先写进 ADR。
 
 按停止后录音会多收到最后一个字说完，最多 0.3 秒（[ADR-016](docs/decisions/016-keep-recording-after-stop.md)）。
 自动测试通过，真人说短句还丢不丢字没有验证，YC 在日常试用。

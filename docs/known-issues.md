@@ -72,6 +72,10 @@ Deleting it would produce an empty transcript. That path is now safe — an empt
 longer touches the clipboard — so the guard could be revisited, but the interaction between the two
 behaviours needs to be thought through rather than flipped.
 
+**The same rule also removes a thank-you that was said.** It looks only at the text, so a dictation
+of "好的，谢谢。" is inserted as "好的". On 2026-12-17 a 1.3s dictation into WeChat decoded to 6
+characters and 2 were inserted; that fits this rule, but the log holds no text to confirm it.
+
 **Direction.** Treat a transcript that is *entirely* a known hallucination as "no speech detected"
 and report it as such, instead of inserting the phrase.
 

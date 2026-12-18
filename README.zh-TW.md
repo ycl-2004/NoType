@@ -279,8 +279,6 @@ NoType 會嘗試回到聽寫開始時捕獲的輸入目標。如果該目標已�
 swift test
 ```
 
-自 WhisperKit vendor checkout 移除後，`swift test --filter` 已恢復可用；過去它會直接破壞建構。
-
 建立本機 App bundle：
 
 ```bash
@@ -357,6 +355,9 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 - [ADR-011：R2T2 資源與可靠性](docs/decisions/011-r2t2-resource-and-reliability.md) — 有界分段、預覽退避、固定版本並校驗的模型檔。
 - [ADR-012：R2T2 是唯一本機引擎](docs/decisions/012-r2t2-only-local-engine.md) — 移除 Qwen3-ASR 與 SenseVoice 的原因，以及舊偏好如何遷移。
 - [ADR-013：R2T2 提示詞格式與熱詞清單](docs/decisions/013-r2t2-prompt-and-hotwords.md) — 模型訓練時的提示詞格式、熱詞檔，以及背後的量測。
+- [ADR-014：聽寫繼續使用 R2T2](docs/decisions/014-keep-r2t2-for-dictation.md) — 離線對照之後，本機引擎仍用 R2T2 的原因。
+- [ADR-015：停頓時先解碼](docs/decisions/015-decode-at-pauses.md) — 如何縮短停止後的等待、為什麼目前不啟用，以及啟用前要滿足的條件。
+- [ADR-016：停止後把最後一個字收完](docs/decisions/016-keep-recording-after-stop.md) — 按下停止後錄音最多再持續 0.3 秒的原因。
 
 ## 第三方條款
 

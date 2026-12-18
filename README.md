@@ -356,9 +356,6 @@ Run the test suite:
 swift test
 ```
 
-Note that `swift test --filter` is usable again since the vendored WhisperKit
-checkout was removed; it used to break the build outright.
-
 Build a local app bundle:
 
 ```bash
@@ -441,6 +438,9 @@ before treating a build as a public, notarized release.
 - [ADR-011: R2T2 resources and reliability](docs/decisions/011-r2t2-resource-and-reliability.md) — bounded segments, preview back-off, pinned and verified model files.
 - [ADR-012: R2T2 is the only local engine](docs/decisions/012-r2t2-only-local-engine.md) — why Qwen3-ASR and SenseVoice were removed and how saved preferences migrate.
 - [ADR-013: R2T2 prompt template and hotword list](docs/decisions/013-r2t2-prompt-and-hotwords.md) — the trained prompt layout, the hotword file, and the measurements behind both.
+- [ADR-014: Keep R2T2 for dictation](docs/decisions/014-keep-r2t2-for-dictation.md) — why R2T2 stays the local engine after the offline comparisons.
+- [ADR-015: Decoding at pauses](docs/decisions/015-decode-at-pauses.md) — how the wait after stop could be shortened, why it is off, and what has to hold before it is turned on.
+- [ADR-016: Keep recording after stop](docs/decisions/016-keep-recording-after-stop.md) — why a recording runs up to 0.3 s past the stop shortcut.
 
 ## Third-party terms
 
