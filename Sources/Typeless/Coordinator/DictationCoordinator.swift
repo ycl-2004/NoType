@@ -243,7 +243,6 @@ final class DictationCoordinator {
             do {
                 try await audioRecorder.stopRecording().deleteFile()
             } catch {
-                // The recorder deletes an incomplete file itself when stopping fails.
                 AppLogger.log("cancelDictation: recorder stop failed while cancelling: \(error)")
             }
             finishCancelled()
@@ -327,13 +326,14 @@ final class DictationCoordinator {
         let stopRequested = clock.now
 
         do {
+            await activeStreamingEngine?.stopPreviews()
             await audioRecorder.captureRestOfSpeech(minimumDuration: Self.minimumClipDuration)
             let speechCaptured = clock.now
             let clip = try await audioRecorder.stopRecording()
             let recorderStopped = clock.now
             // Runs on every exit from this scope, so a failed transcription cannot leak the audio.
             defer { clip.deleteFile() }
-            AppLogger.log("stopDictation: clip recorded at \(clip.fileURL.path)")
+            if let url = clip.fileURL { AppLogger.log("stopDictation: clip recorded at \(url.path)") }
 
             if let duration = clip.duration, duration < Self.minimumClipDuration {
                 activeStreamingEngine?.cancelStreaming()

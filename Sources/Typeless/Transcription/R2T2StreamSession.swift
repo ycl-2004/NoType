@@ -21,6 +21,11 @@ enum R2T2SegmentDecoder {
         _ samples: [Float], runtime: any R2T2Runtime, language: DictationRecognitionLanguage,
         hotwords: String
     ) async throws -> String {
+        guard !samples.isEmpty else { return "" }
+        // Under the single-decode limit there is no split to find. Pass through the same storage.
+        if samples.count <= Int(AudioChunker.singleDecodeLimit * Double(R2T2Paths.sampleRate)) {
+            return try await decode(samples, runtime: runtime, language: language, hotwords: hotwords)
+        }
         var parts: [String] = []
         for range in ranges(for: samples) {
             parts.append(try await decode(Array(samples[range]), runtime: runtime, language: language, hotwords: hotwords))
@@ -160,11 +165,12 @@ actor R2T2StreamSession {
     let hotwords: String
     private let runtime: any R2T2Runtime
     private let policy: R2T2StreamPolicy
-    private let previewsEnabled: Bool
+    private var previewsEnabled: Bool
     private let logsDiagnostics: Bool
     private let onPreview: @Sendable (String) -> Void
     private var samples: [Float] = []
-    /// Every sample of the recording, kept only when a caller asked for it at `init`.
+    /// Shadow mode saves only audio about to leave the live buffer. At finish the remaining
+    /// tail is handed over directly if no cut was made.
     private var recording: [Float]?
     private var voice = StreamingVoiceActivity()
     private var levels = FrameLevelStatistics()
@@ -216,11 +222,19 @@ actor R2T2StreamSession {
     func append(_ newSamples: [Float]) {
         guard !isCancelled, !isFinishing, !newSamples.isEmpty else { return }
         samples.append(contentsOf: newSamples)
-        recording?.append(contentsOf: newSamples)
-        levels.append(newSamples)
+        if logsDiagnostics { levels.append(newSamples) }
         voice.update(with: samples)
         commitPauseIfSpeechResumed()
         scheduleIfNeeded()
+    }
+
+    /// Keep accepting audio and committing segments while the microphone captures the ending.
+    /// An in-flight preview can still be the final result until another buffer arrives.
+    func stopPreviews() {
+        previewsEnabled = false
+        if let processing, processing.kind == .preview, processing.count < samples.count {
+            processingTask?.cancel()
+        }
     }
 
     /// Waits for every decode the audio so far has asked for, so a finished recording can be
@@ -229,8 +243,9 @@ actor R2T2StreamSession {
         while let processingTask { await processingTask.value }
     }
 
-    /// The whole recording, handed over once. Empty unless the session was asked to keep it.
+    /// After finish, hand the whole recording over once if the session was asked to keep it.
     func takeRecording() -> [Float] {
+        guard stopSummary != nil else { return [] }
         defer { recording = nil }
         return recording ?? []
     }
@@ -286,6 +301,11 @@ actor R2T2StreamSession {
             "decodes=\(decodeCount) decodeTime=\(decodeTime.wholeMilliseconds)ms"
         stopSummary = summary
         let result = R2T2SegmentDecoder.join(completed + [tail])
+        if recording?.isEmpty == true {
+            recording = samples
+        } else {
+            recording?.append(contentsOf: samples)
+        }
         record(samples: committedSamples + tailSamples, characters: result.count)
         guard logsDiagnostics else { return result }
         AppLogger.log("R2T2: stop \(summary)")
@@ -300,6 +320,7 @@ actor R2T2StreamSession {
     func cancel() {
         isCancelled = true
         processingTask?.cancel()
+        recording = nil
         samples.removeAll(keepingCapacity: false)
         cached = nil
         completed.removeAll()
@@ -345,6 +366,7 @@ actor R2T2StreamSession {
         completed.append(text)
         committedSamples += count
         cuts.append(committedSamples)
+        recording?.append(contentsOf: samples.prefix(count))
         samples.removeFirst(count)
         voice.reset(with: samples)
         cached = nil
@@ -357,8 +379,11 @@ actor R2T2StreamSession {
         guard !isFinishing, !isCancelled, !partialFailed else { return }
         let pause = pendingPauseCount()
         if let processing {
-            // A preview is display-only, while the pause decode is the one stop can reuse.
-            if processing.kind == .preview, pause != nil { processingTask?.cancel() }
+            // A stale display-only decode must not hold up final audio or a segment commit.
+            if processing.kind == .preview,
+               pause != nil || !previewsEnabled || samples.count > R2T2SegmentDecoder.maximumSamples {
+                processingTask?.cancel()
+            }
             return
         }
         let maximum = R2T2SegmentDecoder.maximumSamples
@@ -372,10 +397,13 @@ actor R2T2StreamSession {
             decodedPauseCount = pause
             lastPreviewCount = pause
         } else {
-            // Preserve the first 320 ms preview, then back off as the current segment grows.
+            // Replaying an ever longer prefix costs more on every preview. Keep the first
+            // 320 ms preview and give the overlay another update at least every six seconds
+            // of new audio when decoding keeps up.
+            let rate = R2T2Paths.sampleRate
             let interval = lastPreviewCount == 0
-                ? R2T2Paths.sampleRate * R2T2Paths.chunkDurationMilliseconds / 1_000
-                : max(2 * R2T2Paths.sampleRate, lastPreviewCount / 2)
+                ? R2T2TranscriptionEngine.chunkSamples
+                : min(6 * rate, max(2 * rate, lastPreviewCount * 2 / 3))
             guard previewsEnabled, samples.count - lastPreviewCount >= interval else { return }
             if policy.pauseDuration != nil {
                 // Silence since the last decode would only be decoded to show the same text again.

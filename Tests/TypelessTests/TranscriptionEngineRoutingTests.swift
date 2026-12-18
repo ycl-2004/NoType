@@ -68,6 +68,8 @@ struct TranscriptionEngineRoutingTests {
             chineseScriptPreference: .followModel
         )
         sink([0.1, 0.2, 0.3])
+        await router.stopPreviews()
+        #expect(r2t2.previewsStopped)
         let result = try await router.finishStreaming()
 
         #expect(r2t2.beginCount == 1)
@@ -265,6 +267,7 @@ private final class RoutingSpyEngine: TranscriptionEngine {
 @MainActor
 private final class RoutingStreamingSpyEngine: StreamingTranscriptionEngine {
     let canStream = true
+    private(set) var previewsStopped = false
     private(set) var beginCount = 0
     private(set) var chunkCount = 0
 
@@ -290,6 +293,8 @@ private final class RoutingStreamingSpyEngine: StreamingTranscriptionEngine {
             }
         }
     }
+
+    func stopPreviews() async { previewsStopped = true }
 
     func finishStreaming() async throws -> TranscriptResult {
         // The sink is scheduled through a Task so allow the main actor one turn to process it.

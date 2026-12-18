@@ -92,6 +92,10 @@ final class RoutingTranscriptionEngine: StreamingTranscriptionEngine, LocalModel
         return sink
     }
 
+    func stopPreviews() async {
+        await activeStreamingEngine?.stopPreviews()
+    }
+
     func finishStreaming() async throws -> TranscriptResult {
         guard let activeStreamingEngine else {
             throw TranscriptionError.failed("Streaming transcription session is missing")

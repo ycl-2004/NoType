@@ -34,6 +34,8 @@ protocol StreamingTranscriptionEngine: TranscriptionEngine {
         chineseScriptPreference: ChineseScriptPreference
     ) async throws -> @Sendable ([Float]) -> Void
 
+    /// The recorder may still deliver the end of the last word after the overlay stops updating.
+    func stopPreviews() async
     func finishStreaming() async throws -> TranscriptResult
     func cancelStreaming()
 }

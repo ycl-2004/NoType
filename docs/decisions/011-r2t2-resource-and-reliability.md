@@ -14,16 +14,16 @@ fallback, temporary-audio cleanup, and five-minute recording limit.
 - Keep llama.cpp b11102 and the existing model quantizations. Use the existing VAD-assisted
   AudioChunker to commit segments no longer than 24 seconds. Decode completed segments once,
   retain their text, and preview only the current tail. No native R2T2 KV-state support is claimed.
-- Preserve the first 320 ms preview; subsequent preview intervals grow from at least two seconds
-  to half the current tail duration. With live previews disabled, only segment/final work is done.
+- Preserve the first 320 ms preview. Subsequent preview intervals grow from two to six seconds
+  ([ADR-018](018-r2t2-memory-and-previews.md)). With live previews disabled, only segment/final work is done.
   An exact complete preview is reused at stop. Preview text may revise; committed text is retained.
 - Queue audio through a single AsyncStream consumer. The recording lock covers publication so
   stop can close the stream and drain all accepted chunks before finalization. No text is inserted live.
 - Reserve context room for up to 1,024 output tokens. Reaching a context/output limit retries smaller
   audio segments; if even a one-second segment cannot finish, fail visibly without inserting partial text.
   Detokenize complete token sequences so UTF-8 characters split across tokens are not corrupted.
-- Propagate streaming capture/write errors at stop, reset recorder state, and delete the partial WAV
-  even when no RecordedAudioClip can be returned. The coordinator fails without changing the clipboard.
+- Propagate streaming capture errors at stop and reset recorder state. The stream writes no WAV.
+  The coordinator fails without changing the clipboard.
 - Keep only the currently resolved engine cached. Activating a different engine releases previous
   router references; an in-flight stream remains alive until completion. Switching back incurs a cold load.
 - Keep debug logs at most 2 MiB. Retain five days, pruning at first use, hourly, or when the size cap
@@ -42,7 +42,7 @@ fallback, temporary-audio cleanup, and five-minute recording limit.
 
 ## Tradeoffs and boundaries
 Independent segments can lose punctuation or a word boundary at a hard cut with no pause. This
-uses the same conservative split policy as the other local engines; it avoids whole-clip truncation
+uses the split policy measured in [ADR-008](008-qwen3-asr-replaces-whisper.md); it avoids whole-clip truncation
 but is not a guarantee of transcription accuracy. The energy threshold remains heuristic.
 
 Hashing both files at utility priority kept every launch in "Preparing" for about 35 s, so an

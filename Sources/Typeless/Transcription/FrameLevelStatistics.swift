@@ -13,19 +13,11 @@ struct FrameLevelStatistics {
     /// shortcuts land.
     private static let edgeFrames = 3
 
-    private let vad = AudioEnergyVAD()
+    private var meter = AudioFrameMeter()
     private var levels: [Float] = []
-    private var incompleteFrame: [Float] = []
 
     mutating func append(_ samples: [Float]) {
-        incompleteFrame.append(contentsOf: samples)
-        let length = vad.frameLengthSamples
-        var start = 0
-        while start + length <= incompleteFrame.count {
-            levels.append(vad.level(of: incompleteFrame[start..<start + length]))
-            start += length
-        }
-        incompleteFrame.removeFirst(start)
+        meter.append(samples) { levels.append($0) }
     }
 
     /// One log line, or `nil` before the first complete frame. `voiced` is the share of frames
@@ -37,7 +29,7 @@ struct FrameLevelStatistics {
             sorted[Int((Double(sorted.count - 1) * fraction).rounded())]
         }
         func text(_ level: Float) -> String { String(format: "%.4f", Double(level)) }
-        let voiced = levels.count(where: { $0 > vad.energyThreshold }) * 100 / levels.count
+        let voiced = levels.count(where: { $0 > meter.vad.energyThreshold }) * 100 / levels.count
         return "frames=\(levels.count) min=\(text(sorted[0])) p10=\(text(percentile(0.1))) " +
             "p25=\(text(percentile(0.25))) p50=\(text(percentile(0.5))) p75=\(text(percentile(0.75))) " +
             "p90=\(text(percentile(0.9))) max=\(text(sorted[sorted.count - 1])) voiced=\(voiced)% " +

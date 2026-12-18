@@ -5,6 +5,21 @@ struct FrameLevelStatisticsTests {
     private static let frame = AudioEnergyVAD().frameLengthSamples
 
     @Test
+    func unevenBuffersMeasureEachWholeFrameOnce() {
+        let signal = (0..<(9 * Self.frame + 17)).map { Float($0 % 97) / 100 }
+        let vad = AudioEnergyVAD()
+        let reference = (0..<9).map { vad.level(of: signal[$0 * Self.frame..<($0 + 1) * Self.frame]) }
+        for strideLength in [317, 1_600, 3_427, signal.count] {
+            var meter = AudioFrameMeter()
+            var measured: [Float] = []
+            for start in stride(from: 0, to: signal.count, by: strideLength) {
+                meter.append(Array(signal[start...].prefix(strideLength))) { measured.append($0) }
+            }
+            #expect(measured == reference)
+        }
+    }
+
+    @Test
     func thereIsNothingToReportBeforeACompleteFrame() {
         var levels = FrameLevelStatistics()
         levels.append([Float](repeating: 0.1, count: Self.frame - 1))

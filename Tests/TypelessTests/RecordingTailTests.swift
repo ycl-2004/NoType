@@ -115,12 +115,9 @@ struct RecordingTailTests {
 
     private static func recorder(longestTail: Duration) -> (AudioRecorder, ScriptedCapture, ReceivedSamples) {
         let capture = ScriptedCapture()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("notype-test-\(UUID().uuidString)")
         let recorder = AudioRecorder(
-            recordingDirectory: directory, longestTail: longestTail,
-            makeStreamingCapture: { _, onAudioChunk in
-                // Nothing is written there.
-                try? FileManager.default.removeItem(at: directory)
+            longestTail: longestTail,
+            makeStreamingCapture: { onAudioChunk in
                 capture.onAudioChunk = onAudioChunk
                 return capture
             }

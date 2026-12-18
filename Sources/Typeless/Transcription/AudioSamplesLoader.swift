@@ -30,7 +30,7 @@ enum AudioSamplesLoader {
     /// The whole recording, silent tail included.
     static func loadSamples(for clip: RecordedAudioClip) throws -> [Float] {
         let audioFile = try AVAudioFile(
-            forReading: clip.fileURL,
+            forReading: clip.requireFileURL(),
             commonFormat: .pcmFormatFloat32,
             interleaved: false
         )
@@ -97,5 +97,31 @@ struct AudioEnergyVAD {
             partial + (sample * sample)
         } / Float(frame.count)
         return meanSquare.squareRoot()
+    }
+}
+
+/// Emits the same complete frames to the recording tail and the diagnostic envelope, regardless
+/// of where a microphone buffer happens to end.
+struct AudioFrameMeter {
+    let vad = AudioEnergyVAD()
+    private var partialFrame: [Float] = []
+
+    mutating func append(_ samples: [Float], report: (Float) -> Void) {
+        let length = vad.frameLengthSamples
+        // Measure aligned frames in place. Only a frame spanning two taps needs a copy.
+        var remaining = samples[...]
+        if !partialFrame.isEmpty {
+            let needed = min(length - partialFrame.count, remaining.count)
+            partialFrame.append(contentsOf: remaining.prefix(needed))
+            remaining = remaining.dropFirst(needed)
+            guard partialFrame.count == length else { return }
+            report(vad.level(of: partialFrame[...]))
+            partialFrame.removeAll(keepingCapacity: true)
+        }
+        while remaining.count >= length {
+            report(vad.level(of: remaining.prefix(length)))
+            remaining = remaining.dropFirst(length)
+        }
+        partialFrame.append(contentsOf: remaining)
     }
 }

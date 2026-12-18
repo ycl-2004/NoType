@@ -4,6 +4,82 @@ import Testing
 
 struct R2T2StreamTests {
     @Test
+    func contextGrowsOnlyWhenTheWholeOutputNoLongerFits() throws {
+        #expect(R2T2DecodeBudget.outputTokens == 1_024)
+        #expect(try R2T2DecodeBudget.contextSize(promptTokens: 1_023) == 2_048)
+        #expect(try R2T2DecodeBudget.contextSize(promptTokens: 1_024) == 4_096)
+        #expect(try R2T2DecodeBudget.contextSize(promptTokens: 3_071) == 4_096)
+        #expect(try R2T2DecodeBudget.contextSize(promptTokens: 3_072) == 8_192)
+        #expect(try R2T2DecodeBudget.contextSize(promptTokens: 7_167) == 8_192)
+        #expect(throws: R2T2DecodeError.limitReached) {
+            try R2T2DecodeBudget.contextSize(promptTokens: 7_168)
+        }
+    }
+
+    @Test
+    func stopPreviewsKeepsTheLastSyllableForFinalAndShadowWithoutAnotherPreview() async throws {
+        let runtime = SampleRecordingRuntime()
+        let session = R2T2StreamSession(runtime: runtime, language: .chinese,
+                                       chineseScriptPreference: .simplified, keepsRecording: true)
+        let speech = StreamTestAudio.speech(seconds: 0.3)
+        let ending = StreamTestAudio.quietSpeech(seconds: 0.2)
+        await session.append(speech)
+        await session.stopPreviews()
+        await session.append(ending) // crosses the first preview threshold
+        await session.settle()
+        #expect(await runtime.seen.isEmpty)
+        _ = try await session.finish()
+        #expect(await runtime.seen == [speech + ending])
+        #expect(await session.takeRecording() == speech + ending)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aPreviewBecomesObsoleteWhenTheEndingArrives() async throws {
+        let runtime = SlowFirstDecodeRuntime(firstDecode: .seconds(30))
+        let session = R2T2StreamSession(runtime: runtime, language: .chinese,
+                                       chineseScriptPreference: .simplified)
+        await session.append(StreamTestAudio.speech(seconds: 1))
+        await runtime.waitForFirstDecode()
+        await session.stopPreviews()
+        await session.append(StreamTestAudio.quietSpeech(seconds: 0.1))
+        await session.settle()
+        #expect(await runtime.cancelledFirstDecode)
+        #expect(try await session.finish() == "17600")
+        #expect(await runtime.calls == 2)
+    }
+
+    @Test
+    func longerLivePreviewsBackOffWhileProvidingUpdatesThroughTheWholeSegment() async throws {
+        let runtime = SampleRecordingRuntime()
+        let session = R2T2StreamSession(runtime: runtime, language: .mixed,
+                                       chineseScriptPreference: .followModel)
+        let block = StreamTestAudio.speech(seconds: 0.1)
+        for _ in 0..<240 {
+            await session.append(block)
+            await session.settle()
+        }
+        let previews = await runtime.seen.map { $0.count / block.count }
+        #expect(previews == [4, 24, 44, 74, 124, 184])
+        #expect(try await session.finish() == "384000")
+    }
+
+    @Test
+    func shadowReceivesEveryCommittedSegmentAndFinalTailOnceInOrder() async throws {
+        let session = R2T2StreamSession(runtime: SampleRecordingRuntime(), language: .chinese,
+                                       chineseScriptPreference: .simplified, previewsEnabled: false,
+                                       keepsRecording: true)
+        let blocks = (1...52).map { StreamTestAudio.level(Float($0) / 100, seconds: 1) }
+        for block in blocks {
+            await session.append(block)
+            await session.settle()
+        }
+        _ = try await session.finish()
+        #expect(await session.cuts.count >= 2)
+        #expect(await session.takeRecording() == blocks.flatMap { $0 })
+        #expect(await session.takeRecording().isEmpty)
+    }
+
+    @Test
     func stopDrainsEveryAudioChunkInOrderWithoutPreviewWork() async throws {
         let runtime = SampleRecordingRuntime()
         let session = R2T2StreamSession(runtime: runtime, language: .mixed,

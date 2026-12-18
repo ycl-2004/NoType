@@ -24,7 +24,7 @@ Add **R2T2 Streaming (Experimental)** as a separate engine choice. It uses:
 - `Confucius4-R2T2.Q4_K_M.gguf`
 - `Confucius4-R2T2.mmproj-Q8_0.gguf`
 - llama.cpp's XCFramework and Metal backend
-- 16 kHz mono float audio chunks, initially 320 ms
+- 16 kHz mono float audio, with the first optional preview eligible at 320 ms
 
 The user-facing interaction remains unchanged:
 
@@ -32,15 +32,15 @@ The user-facing interaction remains unchanged:
 start → capture target → record + stream internally → stop → finalize → Insert / Copy pipeline
 ```
 
-The microphone path uses an `AVAudioEngine` tap for R2T2 and keeps a 16 kHz WAV clip for the same
-cleanup and lifecycle guarantees as offline recording. A stream actor owns ordering, accumulates
-audio, coalesces decode work when a decode is slower than the microphone, and exposes only an
-append-only stable prefix. Since llama.cpp's current multimodal API provides audio chunks but not
-R2T2's native stateful streaming API, this first runtime decodes cumulative prefixes. The runtime
+The microphone path uses an `AVAudioEngine` tap for R2T2 and sends 16 kHz PCM to the stream in memory
+([ADR-018](018-r2t2-memory-and-previews.md)). A stream actor owns ordering, accumulates
+audio, coalesces work when decoding is slower than the microphone, and exposes revisable
+previews. Since llama.cpp's current multimodal API provides audio chunks but not
+R2T2's native stateful streaming API, the runtime decodes the uncommitted tail. The runtime
 is behind a protocol so a true stateful backend can replace that fallback without changing the
 coordinator or output contract.
 
-Partial text is never inserted into a textbox. The optional voice overlay may display the stable
+Partial text is never inserted into a textbox. The optional voice overlay may display the latest
 preview, controlled by **Show Live Transcript**. On stop, the final result passes through
 `TranscriptPostProcessor`, then through the existing Insert + Copy, Insert Only, or Copy Only mode.
 The captured target and changed-target clipboard fallback are unchanged.

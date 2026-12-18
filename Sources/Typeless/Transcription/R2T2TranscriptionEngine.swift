@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 @preconcurrency import llama
 
@@ -123,6 +124,10 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
         let stream = R2T2AudioStream(id: sessionID, session: session)
         activeSession = stream
         return { samples in stream.append(samples) }
+    }
+
+    func stopPreviews() async {
+        await activeSession?.session.stopPreviews()
     }
 
     func finishStreaming() async throws -> TranscriptResult {
@@ -298,6 +303,21 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
     }
 }
 
+/// Reserve the full generation budget even for unusually long hotword lists. Count the tokenized
+/// prompt including audio, since a limit on characters is not a limit on tokens.
+enum R2T2DecodeBudget {
+    static let outputTokens = 1_024
+    static let initialContext = 2_048
+    private static let maximumContext = 8_192
+
+    static func contextSize(promptTokens: Int) throws -> Int {
+        guard promptTokens < maximumContext - outputTokens else { throw R2T2DecodeError.limitReached }
+        var size = initialContext
+        while promptTokens + outputTokens >= size { size *= 2 }
+        return size
+    }
+}
+
 /// Not private, so the opt-in replay measurement can drive stream sessions with the real model.
 final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
     private static let backendInitialized: Void = {
@@ -305,11 +325,20 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
     }()
 
     private let model: OpaquePointer
-    private let context: OpaquePointer
+    private var context: OpaquePointer
     private let projector: OpaquePointer
     private let vocabulary: OpaquePointer
-    private let sampler: UnsafeMutablePointer<llama_sampler>
     private let lock = NSLock()
+
+    private static func makeContext(model: OpaquePointer, size: Int) -> OpaquePointer? {
+        var params = llama_context_default_params()
+        params.n_ctx = UInt32(size)
+        params.n_batch = 2_048
+        params.n_ubatch = 256
+        params.n_threads = max(1, Int32(ProcessInfo.processInfo.activeProcessorCount / 2))
+        params.n_threads_batch = params.n_threads
+        return llama_init_from_model(model, params)
+    }
 
     init(modelURL: URL, projectorURL: URL) throws {
         _ = Self.backendInitialized
@@ -321,13 +350,7 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
         }
         self.model = model
 
-        var contextParams = llama_context_default_params()
-        contextParams.n_ctx = 8_192
-        contextParams.n_batch = 2_048
-        contextParams.n_ubatch = 512
-        contextParams.n_threads = max(1, Int32(ProcessInfo.processInfo.activeProcessorCount / 2))
-        contextParams.n_threads_batch = contextParams.n_threads
-        guard let context = llama_init_from_model(model, contextParams) else {
+        guard let context = Self.makeContext(model: model, size: R2T2DecodeBudget.initialContext) else {
             llama_model_free(model)
             throw TranscriptionError.modelUnavailable("llama.cpp could not create the R2T2 context.")
         }
@@ -335,7 +358,7 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
 
         var projectorParams = mtmd_context_params_default()
         projectorParams.use_gpu = true
-        projectorParams.n_threads = contextParams.n_threads
+        projectorParams.n_threads = llama_n_threads(context)
         guard let projector = projectorURL.path.withCString({
             mtmd_init_from_file($0, model, projectorParams)
         }) else {
@@ -350,8 +373,7 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
             throw TranscriptionError.modelUnavailable("The R2T2 projector does not advertise audio input support.")
         }
 
-        guard let vocabulary = llama_model_get_vocab(model),
-              let sampler = llama_sampler_init_greedy() else {
+        guard let vocabulary = llama_model_get_vocab(model), llama_vocab_n_tokens(vocabulary) > 0 else {
             mtmd_free(projector)
             llama_free(context)
             llama_model_free(model)
@@ -359,11 +381,9 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
         }
         self.projector = projector
         self.vocabulary = vocabulary
-        self.sampler = sampler
     }
 
     deinit {
-        llama_sampler_free(sampler)
         mtmd_free(projector)
         llama_free(context)
         llama_model_free(model)
@@ -386,8 +406,7 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
         defer { lock.unlock() }
         guard samples.isEmpty == false else { return "" }
 
-        llama_memory_clear(llama_get_memory(context), true)
-        llama_sampler_reset(sampler)
+        try Task.checkCancellation()
 
         let prompt = R2T2Prompt.text(language: language, hotwords: hotwords)
 
@@ -428,12 +447,19 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
             throw TranscriptionError.failed("llama.cpp could not tokenize R2T2 audio (error \(tokenizeResult)).")
         }
 
-        // b11102 mtmd-helper.h exposes the prompt token count before allocating KV positions.
-        let outputBudget = 1_024
-        guard mtmd_helper_get_n_tokens(chunks) + outputBudget < Int(llama_n_ctx(context)) else {
-            throw R2T2DecodeError.limitReached
-        }
         try Task.checkCancellation()
+        let size = try R2T2DecodeBudget.contextSize(promptTokens: mtmd_helper_get_n_tokens(chunks))
+        if size > llama_n_ctx(context) {
+            // Grow under the decode lock. Keep the old context usable if allocation fails.
+            guard let expanded = Self.makeContext(model: model, size: size) else {
+                throw TranscriptionError.failed("llama.cpp could not expand the R2T2 context.")
+            }
+            llama_free(context)
+            context = expanded
+        }
+        // llama.h: clearing metadata invalidates every KV position without zero-filling the
+        // entire backing buffer on each preview. Every independent prompt starts at position 0.
+        llama_memory_clear(llama_get_memory(context), false)
         var nPast: Int32 = 0
         let evalResult = mtmd_helper_eval_chunks(
             projector,
@@ -441,7 +467,7 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
             chunks,
             nPast,
             0,
-            2_048,
+            Int32(llama_n_batch(context)),
             true,
             &nPast
         )
@@ -451,18 +477,27 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
 
         // Decode bytes only after the full sequence: a UTF-8 character can span tokens.
         var tokens: [llama_token] = []
-        for _ in 0..<outputBudget {
+        let vocabularySize = vDSP_Length(llama_vocab_n_tokens(vocabulary))
+        for _ in 0..<R2T2DecodeBudget.outputTokens {
             try Task.checkCancellation()
-            let token = llama_sampler_sample(sampler, context, -1)
+            // Greedy decoding only needs the first maximum. Accelerate reads llama's logits
+            // directly, avoiding a temporary candidate array for every generated token.
+            guard let logits = llama_get_logits_ith(context, -1) else {
+                throw TranscriptionError.failed("llama.cpp returned no R2T2 logits.")
+            }
+            var value: Float = 0
+            var index: vDSP_Length = 0
+            vDSP_maxvi(logits, 1, &value, &index, vocabularySize)
+            let token = llama_token(index)
             if llama_vocab_is_eog(vocabulary, token) {
                 return try detokenize(tokens)
             }
             tokens.append(token)
             var mutableToken = token
-            let batch = withUnsafeMutablePointer(to: &mutableToken) {
-                llama_batch_get_one($0, 1)
+            let result = withUnsafeMutablePointer(to: &mutableToken) {
+                llama_decode(context, llama_batch_get_one($0, 1))
             }
-            guard llama_decode(context, batch) == 0 else {
+            guard result == 0 else {
                 throw TranscriptionError.failed("llama.cpp failed while decoding R2T2 text.")
             }
         }

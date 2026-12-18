@@ -8,11 +8,9 @@ import Foundation
 /// the newest tenth of a second is the room rather than speech. `RoomNoiseGate` decides which, so
 /// while it cannot tell, everything is speech and the caller's limit ends the wait. See ADR-016.
 final class RecordingTail: @unchecked Sendable {
-    private let vad = AudioEnergyVAD()
     private let lock = NSLock()
     private var gate = RoomNoiseGate()
-    /// Audio not yet long enough to be a frame the gate hears.
-    private var partialFrame: [Float] = []
+    private var meter = AudioFrameMeter()
     /// The newest frame's worth of audio. Buffers do not line up with the gate's frames, so the
     /// newest whole frame can end most of a frame before the newest audio does.
     private var newest: [Float] = []
@@ -25,13 +23,17 @@ final class RecordingTail: @unchecked Sendable {
 
     func hear(_ samples: [Float]) {
         lock.withLock {
-            let length = vad.frameLengthSamples
+            let length = meter.vad.frameLengthSamples
             sampleCount += samples.count
-            newest = Array((newest + samples).suffix(length))
-            partialFrame += samples
-            while partialFrame.count >= length {
-                gate.hear(decibels(partialFrame[..<length]))
-                partialFrame = Array(partialFrame[length...])
+            if samples.count >= length {
+                newest = samples.count == length ? samples : Array(samples.suffix(length))
+            } else {
+                newest.removeFirst(max(0, newest.count + samples.count - length))
+                newest.append(contentsOf: samples)
+            }
+
+            meter.append(samples) { level in
+                gate.hear(RoomNoiseGate.decibelsBelowFullScale(level))
             }
         }
     }
@@ -44,11 +46,8 @@ final class RecordingTail: @unchecked Sendable {
     var isOver: Bool {
         lock.withLock {
             guard let sampleCountAtStop, sampleCount > sampleCountAtStop else { return false }
-            return gate.isSpeech(decibels(newest[...])) == false
+            let level = meter.vad.level(of: newest[...])
+            return !gate.isSpeech(RoomNoiseGate.decibelsBelowFullScale(level))
         }
-    }
-
-    private func decibels(_ frame: ArraySlice<Float>) -> Int {
-        RoomNoiseGate.decibelsBelowFullScale(vad.level(of: frame))
     }
 }

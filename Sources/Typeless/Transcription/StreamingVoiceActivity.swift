@@ -21,11 +21,13 @@ struct StreamingVoiceActivity {
         }
     }
 
-    /// Measures everything, including a trailing partial frame. Only for a buffer that will not
-    /// grow again: the partial frame is judged on the audio it has.
+    /// Complete frames were measured in update/reset. Include a trailing partial frame only
+    /// once, even when finish checks again after waiting for an in-flight decode.
     mutating func flush(with samples: [Float]) {
         let length = vad.frameLengthSamples
-        frames = (0..<(samples.count + length - 1) / length).map { decibels(ofFrame: $0, in: samples) }
+        while frames.count * length < samples.count {
+            frames.append(decibels(ofFrame: frames.count, in: samples))
+        }
     }
 
     /// Starts over for a buffer whose front was removed. What was learned about the room is kept:

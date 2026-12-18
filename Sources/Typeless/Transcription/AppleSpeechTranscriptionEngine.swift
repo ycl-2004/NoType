@@ -215,7 +215,7 @@ final class AppleSpeechTranscriptionEngine: TranscriptionEngine, LocalModelReadi
     /// `analyzeSequence(from:)` converts the file to whatever the analyzer needs, and NoType
     /// already records 16 kHz mono PCM — the format the analyzer asks for — so this is a plain open.
     private static func openClip(_ clip: RecordedAudioClip) throws -> AVAudioFile {
-        try AVAudioFile(forReading: clip.fileURL)
+        try AVAudioFile(forReading: clip.requireFileURL())
     }
 
     // MARK: - Configuration

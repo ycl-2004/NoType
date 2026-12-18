@@ -29,6 +29,8 @@ protocol StreamingAudioCapturing: Sendable {
 
 // Recording and metering share one executor so stopping cannot race a meter read.
 actor AudioRecorder: StreamingAudioRecording {
+    typealias MakeStreamingCapture = @Sendable (@escaping @Sendable ([Float]) -> Void) throws -> any StreamingAudioCapturing
+
     /// The process-wide temporary directory is shared with every other app, so recordings live in
     /// a folder of our own. That makes leftover-clip cleanup safe to do by wiping the directory.
     static let clipDirectory: URL = FileManager.default.temporaryDirectory
@@ -40,18 +42,17 @@ actor AudioRecorder: StreamingAudioRecording {
 
     private var audioRecorder: AVAudioRecorder?
     private let recordingDirectory: URL
-    private let makeStreamingCapture: @Sendable (URL, @escaping @Sendable ([Float]) -> Void) throws -> any StreamingAudioCapturing
+    private let makeStreamingCapture: MakeStreamingCapture
     private let longestTail: Duration
     private var streamingCapture: (any StreamingAudioCapturing)?
     private var tail: RecordingTail?
-    private var currentClipURL: URL?
-    private var isRecording = false
+    private var isRecording: Bool { streamingCapture != nil || audioRecorder != nil }
 
     init(
         recordingDirectory: URL = AudioRecorder.clipDirectory,
         longestTail: Duration = AudioRecorder.longestTail,
-        makeStreamingCapture: @escaping @Sendable (URL, @escaping @Sendable ([Float]) -> Void) throws -> any StreamingAudioCapturing = {
-            try StreamingAudioCapture(outputURL: $0, onAudioChunk: $1)
+        makeStreamingCapture: @escaping MakeStreamingCapture = {
+            try StreamingAudioCapture(onAudioChunk: $0)
         }
     ) {
         self.recordingDirectory = recordingDirectory
@@ -64,7 +65,7 @@ actor AudioRecorder: StreamingAudioRecording {
             return meteringEnabled ? streamingCapture.currentLevel : 0
         }
 
-        guard let audioRecorder, isRecording else { return 0 }
+        guard let audioRecorder else { return 0 }
         if audioRecorder.isMeteringEnabled != meteringEnabled {
             audioRecorder.isMeteringEnabled = meteringEnabled
         }
@@ -129,7 +130,6 @@ actor AudioRecorder: StreamingAudioRecording {
             AVLinearPCMIsNonInterleaved: false,
         ]
 
-        currentClipURL = tempFileURL
         let recorder = try AVAudioRecorder(url: tempFileURL, settings: settings)
         recorder.prepareToRecord()
         recorder.isMeteringEnabled = false
@@ -140,7 +140,6 @@ actor AudioRecorder: StreamingAudioRecording {
         }
 
         audioRecorder = recorder
-        isRecording = true
         AppLogger.log("AudioRecorder.startRecording: recording to \(tempFileURL.path)")
     }
 
@@ -150,30 +149,15 @@ actor AudioRecorder: StreamingAudioRecording {
             throw AudioSessionError.alreadyRecording
         }
 
-        try FileManager.default.createDirectory(
-            at: recordingDirectory,
-            withIntermediateDirectories: true
-        )
-        let tempFileURL = recordingDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathExtension("wav")
-
-        do {
-            let tail = RecordingTail()
-            let capture = try makeStreamingCapture(tempFileURL) { samples in
-                tail.hear(samples)
-                onAudioChunk(samples)
-            }
-            try capture.start()
-            streamingCapture = capture
-            self.tail = tail
-            currentClipURL = tempFileURL
-            isRecording = true
-            AppLogger.log("AudioRecorder.startRecording(streaming): recording to \(tempFileURL.path)")
-        } catch {
-            try? FileManager.default.removeItem(at: tempFileURL)
-            throw error
+        let tail = RecordingTail()
+        let capture = try makeStreamingCapture { samples in
+            tail.hear(samples)
+            onAudioChunk(samples)
         }
+        try capture.start()
+        streamingCapture = capture
+        self.tail = tail
+        AppLogger.log("AudioRecorder.startRecording(streaming): recording in memory")
     }
 
     func captureRestOfSpeech(minimumDuration: TimeInterval) async {
@@ -192,52 +176,31 @@ actor AudioRecorder: StreamingAudioRecording {
     }
 
     func stopRecording() async throws -> RecordedAudioClip {
-        tail = nil
-        guard let currentClipURL else {
-            AppLogger.log("AudioRecorder.stopRecording: missing output file")
+        defer {
+            tail = nil
+            streamingCapture = nil
+            audioRecorder = nil
+        }
+        let clip: RecordedAudioClip
+        if let streamingCapture {
+            clip = RecordedAudioClip(fileURL: nil, duration: try streamingCapture.stop())
+        } else if let audioRecorder {
+            // currentTime resets once the recorder stops, so read it while it is still running.
+            clip = RecordedAudioClip(fileURL: audioRecorder.url, duration: audioRecorder.currentTime)
+            audioRecorder.stop()
+        } else {
             throw AudioSessionError.missingOutputFile
         }
-
-        let duration: TimeInterval?
-        if let streamingCapture {
-            do {
-                duration = try streamingCapture.stop()
-            } catch {
-                self.streamingCapture = nil
-                self.currentClipURL = nil
-                audioRecorder = nil
-                isRecording = false
-                // stopRecording throws before the coordinator can receive and delete a clip.
-                try? FileManager.default.removeItem(at: currentClipURL)
-                throw error
-            }
-            self.streamingCapture = nil
-        } else {
-            // currentTime resets once the recorder stops, so read it while it is still running.
-            duration = audioRecorder?.currentTime
-            audioRecorder?.stop()
-        }
-        audioRecorder = nil
-        self.currentClipURL = nil
-        isRecording = false
-        AppLogger.log(
-            "AudioRecorder.stopRecording: finished recording to \(currentClipURL.path), " +
-            "duration=\(duration.map { String(format: "%.2fs", $0) } ?? "unknown")"
-        )
-
-        return RecordedAudioClip(fileURL: currentClipURL, duration: duration)
+        let duration = clip.duration.map { String(format: "%.2fs", $0) } ?? "unknown"
+        AppLogger.log("AudioRecorder.stopRecording: finished recording, duration=\(duration)")
+        return clip
     }
 }
 
-/// AVAudioEngine tap used only by the streaming engine.
-///
-/// The existing AVAudioRecorder path remains in place for the offline engines. This tee writes the
-/// same 16 kHz mono WAV shape while forwarding float PCM chunks to R2T2, so a streaming session can
-/// still be deleted and diagnosed through the same RecordedAudioClip lifecycle.
+/// R2T2 receives the converted PCM directly. Only the offline recorder needs a WAV file.
 private final class StreamingAudioCapture: StreamingAudioCapturing, @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let inputNode: AVAudioInputNode
-    private let outputFile: AVAudioFile
     private let converter: AVAudioConverter
     private let outputFormat: AVAudioFormat
     private let onAudioChunk: @Sendable ([Float]) -> Void
@@ -245,12 +208,9 @@ private final class StreamingAudioCapture: StreamingAudioCapturing, @unchecked S
     private var stopped = false
     private var frameCount: AVAudioFramePosition = 0
     private var latestLevel = 0.0
-    private var writeError: Error?
+    private var captureError: Error?
 
-    init(
-        outputURL: URL,
-        onAudioChunk: @escaping @Sendable ([Float]) -> Void
-    ) throws {
+    init(onAudioChunk: @escaping @Sendable ([Float]) -> Void) throws {
         inputNode = engine.inputNode
         guard let outputFormat = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
@@ -261,7 +221,6 @@ private final class StreamingAudioCapture: StreamingAudioCapturing, @unchecked S
             throw AudioSessionError.invalidInputFormat
         }
         self.outputFormat = outputFormat
-        self.outputFile = try AVAudioFile(forWriting: outputURL, settings: outputFormat.settings)
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.channelCount > 0,
               let converter = AVAudioConverter(from: inputFormat, to: outputFormat) else {
@@ -291,14 +250,14 @@ private final class StreamingAudioCapture: StreamingAudioCapturing, @unchecked S
         lock.lock()
         guard !stopped else {
             let duration = durationLocked
-            let error = writeError
+            let error = captureError
             lock.unlock()
             if let error { throw AudioSessionError.captureFailed(error.localizedDescription) }
             return duration
         }
         stopped = true
         let duration = durationLocked
-        let error = writeError
+        let error = captureError
         lock.unlock()
 
         engine.stop()
@@ -315,10 +274,8 @@ private final class StreamingAudioCapture: StreamingAudioCapturing, @unchecked S
 
     private func consume(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
-        guard !stopped, writeError == nil else {
-            lock.unlock()
-            return
-        }
+        defer { lock.unlock() }
+        guard !stopped, captureError == nil else { return }
 
         let outputCapacity = AVAudioFrameCount(
             ceil(Double(buffer.frameLength) * outputFormat.sampleRate / buffer.format.sampleRate) + 1
@@ -327,8 +284,7 @@ private final class StreamingAudioCapture: StreamingAudioCapturing, @unchecked S
             pcmFormat: outputFormat,
             frameCapacity: max(outputCapacity, 1)
         ) else {
-            writeError = AudioSessionError.invalidInputFormat
-            lock.unlock()
+            captureError = AudioSessionError.invalidInputFormat
             return
         }
 
@@ -345,23 +301,13 @@ private final class StreamingAudioCapture: StreamingAudioCapturing, @unchecked S
         }
 
         guard status != .error, conversionError == nil else {
-            writeError = conversionError ?? AudioSessionError.invalidInputFormat
-            lock.unlock()
+            captureError = conversionError ?? AudioSessionError.invalidInputFormat
             return
         }
         // A converter may buffer input without producing frames yet; this is not a failure.
-        guard converted.frameLength > 0 else { lock.unlock(); return }
+        guard converted.frameLength > 0 else { return }
         guard let channelData = converted.floatChannelData else {
-            writeError = conversionError ?? AudioSessionError.invalidInputFormat
-            lock.unlock()
-            return
-        }
-
-        do {
-            try outputFile.write(from: converted)
-        } catch {
-            writeError = error
-            lock.unlock()
+            captureError = AudioSessionError.invalidInputFormat
             return
         }
 
@@ -374,7 +320,6 @@ private final class StreamingAudioCapture: StreamingAudioCapturing, @unchecked S
         latestLevel = AudioRecorder.normalizedLevel(decibels: 20 * log10(max(meanSquare.squareRoot(), 0.00001)))
         // Publish under the same lock as stop(): once stop returns, every accepted chunk is queued.
         onAudioChunk(samples)
-        lock.unlock()
     }
 
     private var durationLocked: TimeInterval? {
