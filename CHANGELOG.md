@@ -28,6 +28,9 @@ All notable user-facing changes to NoType are recorded here.
 - R2T2 keeps streaming audio in memory and allocates a smaller decoding cache that grows for long
   hotword lists. Live previews space out as the recording grows and stop when you press stop.
   The microphone still captures the end of the last word.
+- The wait after stop is shorter when **Show Live Transcript** is on: the final pass checks the preview
+  instead of writing the whole text again. With it off, only the hotword list is reused between
+  dictations. The inserted text does not change. See ADR-019.
 - The voice overlay's live text is lighter. The capsule is at most 300 pt wide instead of 440,
   about the newest 17 Chinese characters; older words fade out at its left edge instead of ending in
   `…`; and each new batch of text is typed out over at most half a second instead of appearing at

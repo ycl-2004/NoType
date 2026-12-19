@@ -329,6 +329,13 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
     private let projector: OpaquePointer
     private let vocabulary: OpaquePointer
     private let lock = NSLock()
+    /// The prompt text before the audio that `context` still holds. It only changes with the
+    /// hotword list: a forced language comes after the audio (see `R2T2Prompt`).
+    private var evaluatedPrefix: [llama_token] = []
+    /// The last transcript, and how its recording began: later decodes of the same recording start
+    /// with the same samples.
+    private var previous: (opening: [Float], tokens: [llama_token]) = ([], [])
+    private static let openingSamples = R2T2TranscriptionEngine.chunkSamples
 
     private static func makeContext(model: OpaquePointer, size: Int) -> OpaquePointer? {
         var params = llama_context_default_params()
@@ -456,53 +463,142 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
             }
             llama_free(context)
             context = expanded
-        }
-        // llama.h: clearing metadata invalidates every KV position without zero-filling the
-        // entire backing buffer on each preview. Every independent prompt starts at position 0.
-        llama_memory_clear(llama_get_memory(context), false)
-        var nPast: Int32 = 0
-        let evalResult = mtmd_helper_eval_chunks(
-            projector,
-            context,
-            chunks,
-            nPast,
-            0,
-            Int32(llama_n_batch(context)),
-            true,
-            &nPast
-        )
-        guard evalResult == 0 else {
-            throw TranscriptionError.failed("llama.cpp could not evaluate R2T2 audio (error \(evalResult)).")
+            evaluatedPrefix = []
         }
 
+        let position = try evaluate(chunks)
+        let opening = Array(samples.prefix(Self.openingSamples))
+        let tokens = try generate(
+            from: position,
+            draft: R2T2Draft(previous.opening == opening ? previous.tokens : [])
+        )
+        previous = (opening, tokens)
         // Decode bytes only after the full sequence: a UTF-8 character can span tokens.
-        var tokens: [llama_token] = []
-        let vocabularySize = vDSP_Length(llama_vocab_n_tokens(vocabulary))
-        for _ in 0..<R2T2DecodeBudget.outputTokens {
-            try Task.checkCancellation()
-            // Greedy decoding only needs the first maximum. Accelerate reads llama's logits
-            // directly, avoiding a temporary candidate array for every generated token.
-            guard let logits = llama_get_logits_ith(context, -1) else {
-                throw TranscriptionError.failed("llama.cpp returned no R2T2 logits.")
-            }
-            var value: Float = 0
-            var index: vDSP_Length = 0
-            vDSP_maxvi(logits, 1, &value, &index, vocabularySize)
-            let token = llama_token(index)
-            if llama_vocab_is_eog(vocabulary, token) {
-                return try detokenize(tokens)
-            }
-            tokens.append(token)
-            var mutableToken = token
-            let result = withUnsafeMutablePointer(to: &mutableToken) {
-                llama_decode(context, llama_batch_get_one($0, 1))
-            }
+        return try detokenize(tokens)
+    }
+
+    /// Runs the prompt through the model and returns the position after it. The text before the
+    /// audio is kept from the last decode when it has not changed; everything after it is dropped.
+    private func evaluate(_ chunks: OpaquePointer) throws -> llama_pos {
+        let memory = llama_get_memory(context)
+        let prefix = Self.textTokens(mtmd_input_chunks_get(chunks, 0))
+        var position: llama_pos = 0
+        var first = 0
+        if prefix.isEmpty == false, prefix == evaluatedPrefix,
+           llama_memory_seq_rm(memory, 0, llama_pos(prefix.count), -1) {
+            position = llama_pos(prefix.count)
+            first = 1
+        } else {
+            // llama.h: clearing metadata invalidates every KV position without zero-filling the
+            // entire backing buffer.
+            llama_memory_clear(memory, false)
+            evaluatedPrefix = []
+        }
+
+        let count = mtmd_input_chunks_size(chunks)
+        for index in first..<count {
+            let result = mtmd_helper_eval_chunk_single(
+                projector, context, mtmd_input_chunks_get(chunks, index), position, 0,
+                Int32(llama_n_batch(context)), index == count - 1, &position
+            )
             guard result == 0 else {
+                evaluatedPrefix = []
+                throw TranscriptionError.failed("llama.cpp could not evaluate R2T2 audio (error \(result)).")
+            }
+            if index == 0 { evaluatedPrefix = prefix }
+        }
+        return position
+    }
+
+    private static func textTokens(_ chunk: OpaquePointer?) -> [llama_token] {
+        guard let chunk, mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_TEXT else { return [] }
+        var count = 0
+        return Array(UnsafeBufferPointer(start: mtmd_input_chunk_get_tokens_text(chunk, &count), count: count))
+    }
+
+    /// Greedy decoding from the evaluated prompt to the end of the transcript.
+    private func generate(from start: llama_pos, draft: R2T2Draft) throws -> [llama_token] {
+        let memory = llama_get_memory(context)
+        var batch = llama_batch_init(Int32(1 + R2T2Draft.maximumGuess), 0, 1)
+        defer { llama_batch_free(batch) }
+
+        func decode(_ tokens: [llama_token], at position: llama_pos) throws {
+            batch.n_tokens = Int32(tokens.count)
+            for (offset, token) in tokens.enumerated() {
+                batch.token[offset] = token
+                batch.pos[offset] = position + llama_pos(offset)
+                batch.n_seq_id[offset] = 1
+                batch.seq_id[offset]![0] = 0
+                batch.logits[offset] = 1
+            }
+            guard llama_decode(context, batch) == 0 else {
+                evaluatedPrefix = []
                 throw TranscriptionError.failed("llama.cpp failed while decoding R2T2 text.")
+            }
+        }
+
+        var draft = draft
+        var tokens: [llama_token] = []
+        var position = start
+        var next = try choice(at: -1)
+        while tokens.count < R2T2DecodeBudget.outputTokens {
+            try Task.checkCancellation()
+            if llama_vocab_is_eog(vocabulary, next.token) { return tokens }
+            tokens.append(next.token)
+
+            let guess = Array(draft.guess(after: next.token, limit: R2T2DecodeBudget.outputTokens - tokens.count))
+            try decode([next.token] + guess, at: position)
+            position += 1
+            next = try choice(at: 0)
+            var confirmed = 0
+            while confirmed < guess.count, next.isClear, next.token == guess[confirmed] {
+                tokens.append(next.token)
+                confirmed += 1
+                next = try choice(at: Int32(confirmed))
+            }
+            draft.confirm(confirmed)
+            position += llama_pos(confirmed)
+
+            if guess.isEmpty == false, next.isClear == false {
+                // Too close to call from a shared pass. Decide it the way it is without a draft.
+                llama_memory_seq_rm(memory, 0, position - 1, -1)
+                try decode([tokens[tokens.count - 1]], at: position - 1)
+                next = try choice(at: 0)
+            } else if confirmed < guess.count {
+                llama_memory_seq_rm(memory, 0, position, -1)
             }
         }
         // Never return an apparently successful but truncated transcript.
         throw R2T2DecodeError.limitReached
+    }
+
+    /// The model's first choice after one token of the last batch.
+    private struct Choice {
+        /// Metal rounds differently when it evaluates several tokens in one pass. Over the benchmark
+        /// recordings that moved the lead by at most 0.17, so a larger lead cannot change hands.
+        static let clearLead: Float = 0.5
+
+        let token: llama_token
+        /// How far its score is ahead of the second choice.
+        let lead: Float
+        var isClear: Bool { lead >= Self.clearLead }
+    }
+
+    private func choice(at index: Int32) throws -> Choice {
+        guard let logits = llama_get_logits_ith(context, index) else {
+            throw TranscriptionError.failed("llama.cpp returned no R2T2 logits.")
+        }
+        // Greedy decoding only needs the first maximum. Accelerate reads llama's logits directly,
+        // avoiding a temporary candidate array for every generated token.
+        let count = vDSP_Length(llama_vocab_n_tokens(vocabulary))
+        var best: Float = 0
+        var position: vDSP_Length = 0
+        vDSP_maxvi(logits, 1, &best, &position, count)
+        logits[Int(position)] = -.infinity
+        var second: Float = 0
+        vDSP_maxv(logits, 1, &second, count)
+        logits[Int(position)] = best
+        return Choice(token: llama_token(position), lead: best - second)
     }
 
     private func detokenize(_ tokens: [llama_token]) throws -> String {

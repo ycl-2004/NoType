@@ -362,6 +362,7 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 - [ADR-016：停止後把最後一個字收完](docs/decisions/016-keep-recording-after-stop.md) — 按下停止後錄音最多再持續 0.3 秒的原因。
 - [ADR-017：選單版面](docs/decisions/017-menu-layout.md) — 第一層放什麼，以及為什麼狀態文字不會撐寬選單。
 - [ADR-018：R2T2 記憶體與預覽頻率](docs/decisions/018-r2t2-memory-and-previews.md) — 解碼器上限、記憶體內串流與回放量測。
+- [ADR-019：停止時沿用預覽](docs/decisions/019-reuse-the-preview-at-stop.md) — 最終解碼如何核對預覽而不是重寫一遍，以及文字為什麼不變。
 
 ## 第三方條款
 

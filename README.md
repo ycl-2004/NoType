@@ -331,8 +331,9 @@ Security → Microphone / Accessibility**.
 
 R2T2 commits bounded audio segments and reuses their results. Only the current tail is previewed.
 When enabled, previews first become eligible at 320 ms, then after 2–6 seconds of new audio. Pressing
-stop ends preview scheduling while the microphone captures the end of the last word. The decoder
-starts with a 2,048-token context and grows up to 8,192 tokens if the prompt needs more space.
+stop ends preview scheduling while the microphone captures the end of the last word. The final decode
+uses the last preview as a guess and only writes out what differs, so it finishes sooner with live
+previews on. The decoder starts with a 2,048-token context and grows up to 8,192 tokens if the prompt needs more space.
 Long recordings are split rather than silently returned at a token limit. The current engine stays
 loaded; using a different engine releases the previous model, so switching back costs a cold load.
 R2T2 downloads are pinned and checked against publisher SHA-256 hashes before loading. Diagnostics
@@ -450,6 +451,7 @@ before treating a build as a public, notarized release.
 - [ADR-016: Keep recording after stop](docs/decisions/016-keep-recording-after-stop.md) — why a recording runs up to 0.3 s past the stop shortcut.
 - [ADR-017: Menu layout](docs/decisions/017-menu-layout.md) — what is on the first level, and why no status can widen the menu.
 - [ADR-018: R2T2 memory and preview scheduling](docs/decisions/018-r2t2-memory-and-previews.md) — decoder limits, in-memory streaming and replay measurements.
+- [ADR-019: Reuse the preview at stop](docs/decisions/019-reuse-the-preview-at-stop.md) — how the final decode checks the preview instead of writing it again, and why the text stays the same.
 
 ## Third-party terms
 
