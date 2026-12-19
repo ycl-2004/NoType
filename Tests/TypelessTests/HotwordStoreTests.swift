@@ -2,10 +2,16 @@ import Foundation
 import Testing
 @testable import Typeless
 
-struct HotwordStoreTests {
+/// A class, so that each test removes the files it made when it is done.
+final class HotwordStoreTests {
+    private let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("notype-hotwords-\(UUID().uuidString)", isDirectory: true)
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+
     private func makeStore(_ contents: String?) throws -> HotwordStore {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("notype-hotwords-\(UUID().uuidString)", isDirectory: true)
+        let url = directory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
             .appendingPathComponent("hotwords.txt")
         if let contents {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
