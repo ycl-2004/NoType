@@ -85,9 +85,8 @@ fixes known issue #8 as a side effect.
 - `swift test --filter` works again.
 - The engine is CPU-provider ONNX. Execution-provider tuning is deliberately deferred until there
   are measurements to tune against.
-- The subtitle sign-off filter in `TranscriptPostProcessor` is kept even though the model that
-  motivated it is gone. Whether Qwen3-ASR produces the same closers is unmeasured, and the filter
-  only strips a known phrase from the very end.
+- The subtitle sign-off filter written for Whisper is removed: R2T2 does not invent those closers
+  ([ADR-021](021-finish-the-word-the-model-waits-for.md)).
 - Recordings past 24s now cost one decode per chunk. Short dictation, the common case, is
   unaffected and keeps the single-decode path.
 - Chunks are decoded independently, so punctuation at a chunk boundary is not conditioned on the

@@ -97,7 +97,7 @@ struct R2T2DraftTests {
                 _ = try await runtime.transcribe(
                     samples: recordings[(index + 1) % recordings.count], language: language, hotwords: hotwords
                 )
-                for seconds in [0.4, 2.4, 4.4, 7.4, 12.4, 18.4] {
+                for seconds in [0.4, 2.4, 4.4, 8.1, 13.5, 16.1, 22.1] {
                     let count = Int(seconds * Double(R2T2Paths.sampleRate))
                     guard count < recording.count else { break }
                     _ = try await runtime.transcribe(

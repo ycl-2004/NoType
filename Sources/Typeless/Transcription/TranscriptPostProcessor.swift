@@ -14,12 +14,27 @@ enum TranscriptPostProcessor {
         var cleaned = original
         cleaned = removeChineseFillers(from: cleaned, preferredLanguage: preferredLanguage)
         cleaned = removeEnglishFillers(from: cleaned, preferredLanguage: preferredLanguage)
-        cleaned = removeTrailingHallucinatedClosers(from: cleaned)
         cleaned = collapseWhitespace(in: cleaned)
         cleaned = normalizeChineseSpacing(in: cleaned)
         cleaned = collapseRedundantChinesePunctuation(in: cleaned)
+        cleaned = removeLeadingMarks(from: cleaned)
+        // "嗯。" on its own is an answer, not a pause before one.
+        if cleaned.contains(where: { $0.isLetter || $0.isNumber }) == false { cleaned = original }
         cleaned = normalizeChineseScript(in: cleaned, preference: chineseScriptPreference)
         return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A filler that opens a clause takes its comma with it: "嗯，好的" is "好的", not "，好的".
+    private static func removeOpening(_ fillers: String, from text: String) -> String {
+        text.replacingOccurrences(
+            of: #"(?i)(?<=^|[,，。.!?！？])\s*(?:"# + fillers + #")\s*[,，、]"#, with: " ", options: .regularExpression
+        )
+    }
+
+    /// What is left of "嗯。好的" without its filler. A full stop only counts before a space, so
+    /// ".env" keeps its name.
+    private static func removeLeadingMarks(from text: String) -> String {
+        text.replacingOccurrences(of: #"^(?:[\s,，、。]|\.(?=\s))+"#, with: "", options: .regularExpression)
     }
 
     private static func removeChineseFillers(
@@ -31,7 +46,7 @@ enum TranscriptPostProcessor {
             #"(?<=^|[\s,，。.!?])(?:就是|然后|那个)(?=[\s,，。.!?])"#
         ]
 
-        return patterns.reduce(text) { partialResult, pattern in
+        return patterns.reduce(removeOpening("嗯|呃|额|啊|就是|然后|那个", from: text)) { partialResult, pattern in
             partialResult.replacingOccurrences(
                 of: pattern,
                 with: " ",
@@ -58,7 +73,7 @@ enum TranscriptPostProcessor {
         // sentence.
         let trailingFillerPattern = #"(?i)[\s,，]+(?:you know|i mean)[\s.,!?。，！？]*$"#
 
-        return text
+        return removeOpening("um|uh|erm|ah", from: text)
             .replacingOccurrences(of: disfluencyPattern, with: " ", options: .regularExpression)
             .replacingOccurrences(of: pausedFillerPattern, with: "", options: .regularExpression)
             .replacingOccurrences(of: trailingFillerPattern, with: "", options: .regularExpression)
@@ -66,36 +81,6 @@ enum TranscriptPostProcessor {
 
     private static func collapseWhitespace(in text: String) -> String {
         text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-    }
-
-    /// Models trained on subtitled video tend to append the sign-off such videos end with when an
-    /// utterance trails off into silence — words the speaker never said. Observed on the previous
-    /// Whisper engine and kept for every local model. These are only stripped from the very end, so
-    /// quoting one mid-sentence keeps it intact.
-    private static func removeTrailingHallucinatedClosers(from text: String) -> String {
-        let patterns = [
-            #"(?i)([\s,，。.!?！？；;:：、]+)(thank you|thanks)([\s.!?。！？]*)$"#,
-            // Chinese runs without spaces, so the sign-off attaches straight to the last real word
-            // and the leading separator has to be optional.
-            #"[\s,，。.!?！？；;:：、]*(?:謝謝|谢谢)(?:大家|大傢|觀看|观看|收看|您的觀看|您的观看|聆聽|聆听)?[\s.!?。！？]*$"#,
-            #"[\s,，。.!?！？；;:：、]*請不吝[點点]贊[\s、,，]*訂閱[^。！？]*$"#,
-            #"[\s,，。.!?！？；;:：、]*请不吝[点點]赞[\s、,，]*订阅[^。！？]*$"#,
-            #"[\s,，。.!?！？；;:：、]*字幕(?:由|志願者|志愿者)[^。！？]*$"#
-        ]
-
-        return patterns.reduce(text) { partialResult, pattern in
-            let trimmed = partialResult.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let range = trimmed.range(of: pattern, options: .regularExpression) else {
-                return partialResult
-            }
-
-            let prefix = trimmed[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
-            guard prefix.isEmpty == false else {
-                return partialResult
-            }
-
-            return String(prefix)
-        }
     }
 
     /// Dropping a filler between two marks ("很多，然后。") or joining two segments can leave a

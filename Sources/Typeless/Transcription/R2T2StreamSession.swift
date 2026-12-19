@@ -17,6 +17,25 @@ enum R2T2SegmentDecoder {
         )
     }
 
+    /// What the model can tell from a recording that is still going on. The text may end with the
+    /// `R2T2WaitMarker`. `samples` must fit in a single decode.
+    static func preview(
+        _ samples: [Float], runtime: any R2T2Runtime, language: DictationRecognitionLanguage,
+        hotwords: String
+    ) async throws -> String {
+        func text(in language: DictationRecognitionLanguage) async throws -> String {
+            R2T2TranscriptionEngine.normalizeRawText(
+                try await runtime.transcribe(samples: samples, language: language, hotwords: hotwords)
+            )
+        }
+        let detected = try await text(in: language)
+        guard language == .mixed, detected.isEmpty else { return detected }
+        // Left to find the language itself, R2T2 sometimes ends before the first word. Told the
+        // language it writes the words, English ones too, and still nothing for silence (ADR-023).
+        return try await text(in: .chinese)
+    }
+
+    /// The whole text of audio that nothing follows.
     static func transcribe(
         _ samples: [Float], runtime: any R2T2Runtime, language: DictationRecognitionLanguage,
         hotwords: String
@@ -39,9 +58,14 @@ enum R2T2SegmentDecoder {
     ) async throws -> String {
         try Task.checkCancellation()
         do {
-            return R2T2TranscriptionEngine.normalizeRawText(
-                try await runtime.transcribe(samples: samples, language: language, hotwords: hotwords)
-            )
+            let text = try await preview(samples, runtime: runtime, language: language, hotwords: hotwords)
+            guard R2T2WaitMarker.isWaiting(text) else { return text }
+            let completed = R2T2WaitMarker.removed(from: try await preview(
+                samples + R2T2WaitMarker.silence, runtime: runtime, language: language, hotwords: hotwords
+            ))
+            let kept = R2T2WaitMarker.removed(from: text)
+            AppLogger.log("R2T2: decoded again after a wait marker, length=\(kept.count) now=\(completed.count)")
+            return completed.isEmpty ? kept : completed
         } catch R2T2DecodeError.limitReached {
             guard samples.count > R2T2Paths.sampleRate else {
                 throw TranscriptionError.failed("R2T2 reached its decoding limit. No incomplete text was inserted. Please retry a shorter recording.")
@@ -183,7 +207,8 @@ actor R2T2StreamSession {
     private(set) var stopSummary: String?
     private var committedSamples = 0
     private var completed: [String] = []
-    /// The newest decode of the uncommitted audio's first `count` samples.
+    /// The newest decode of the uncommitted audio's first `count` samples. A preview can end with
+    /// the `R2T2WaitMarker`, and then it is not the final text even if it covers all the audio.
     private var cached: (count: Int, text: String, atPause: Bool)?
     private var lastPreviewCount = 0
     /// The pause already handed to the decoder, so one pause is decoded once.
@@ -282,7 +307,7 @@ actor R2T2StreamSession {
         let quiet = voice.knowsRoomNoise && voice.speechEnd != nil ? Self.seconds(voice.trailingSilence) : "n/a"
         var blocked = ""
         let tail: String
-        if let cached, covers(cached.count) {
+        if let cached, covers(cached.count), !R2T2WaitMarker.isWaiting(cached.text) {
             tail = cached.text
             if path != "awaited" { path = "reused" }
         } else {
@@ -397,14 +422,7 @@ actor R2T2StreamSession {
             decodedPauseCount = pause
             lastPreviewCount = pause
         } else {
-            // Replaying an ever longer prefix costs more on every preview. Keep the first
-            // 320 ms preview and give the overlay another update at least every six seconds
-            // of new audio when decoding keeps up.
-            let rate = R2T2Paths.sampleRate
-            let interval = lastPreviewCount == 0
-                ? R2T2TranscriptionEngine.chunkSamples
-                : min(6 * rate, max(2 * rate, lastPreviewCount * 2 / 3))
-            guard previewsEnabled, samples.count - lastPreviewCount >= interval else { return }
+            guard previewsEnabled, samples.count >= Self.nextPreview(after: lastPreviewCount) else { return }
             if policy.pauseDuration != nil {
                 // Silence since the last decode would only be decoded to show the same text again.
                 // And once the speaker may be pausing, a preview started now would still be running
@@ -423,12 +441,27 @@ actor R2T2StreamSession {
             let clock = ContinuousClock()
             let started = clock.now
             do {
-                let text = try await R2T2SegmentDecoder.transcribe(snapshot, runtime: runtime, language: language, hotwords: hotwords)
+                let decode = work.kind == .preview ? R2T2SegmentDecoder.preview : R2T2SegmentDecoder.transcribe
+                let text = try await decode(snapshot, runtime, language, hotwords)
                 self.decoded(text, work: work, took: clock.now - started)
             } catch {
                 self.failed(error)
             }
         }
+    }
+
+    /// Replaying an ever longer prefix costs more on every preview. Keep the first 320 ms preview
+    /// and give the overlay another update after at most about seven seconds of new audio when
+    /// decoding keeps up.
+    ///
+    /// A preview taken once an audio block is finished saves the decode at stop that block, so one
+    /// that would come up to a second too early, or after it, is moved there.
+    private static func nextPreview(after last: Int) -> Int {
+        guard last > 0 else { return R2T2TranscriptionEngine.chunkSamples }
+        let rate = R2T2Paths.sampleRate
+        let next = last + min(6 * rate, max(2 * rate, last * 2 / 3))
+        let finish = R2T2AudioBlocks.nextFinish(after: last)
+        return next < finish - rate ? next : max(finish, last + 2 * rate)
     }
 
     private func decoded(_ text: String, work: Work, took: Duration) {
@@ -445,7 +478,7 @@ actor R2T2StreamSession {
                 cached = (work.count, text, work.kind == .pause)
                 commitPauseIfSpeechResumed()
             }
-            let text = R2T2SegmentDecoder.join(completed + (cached.map { [$0.text] } ?? []))
+            let text = R2T2SegmentDecoder.join(completed + (cached.map { [R2T2WaitMarker.removed(from: $0.text)] } ?? []))
             record(samples: committedSamples + (cached?.count ?? 0), characters: text.count)
             if !isFinishing { onPreview(text) }
         }

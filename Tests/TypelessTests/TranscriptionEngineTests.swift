@@ -106,57 +106,28 @@ struct TranscriptionEngineTests {
         #expect(TranscriptPostProcessor.clean(spoken, preferredLanguage: .mixed) == spoken)
     }
 
-    @Test
-    func transcriptPostProcessorRemovesTrailingThankYouHallucination() {
-        let cleaned = TranscriptPostProcessor.clean(
-            "我們明天再同步一次進度 Thank you",
-            preferredLanguage: .mixed
-        )
-
-        #expect(cleaned == "我們明天再同步一次進度")
+    @Test(arguments: [
+        ("嗯，好的，我看一下。", "好的，我看一下。"), ("然后，我们再 push 上去。", "我们再 push 上去。"),
+        ("嗯。好的。", "好的。"), ("好的，嗯，我知道了。", "好的，我知道了。"),
+        ("可以。嗯，就这样。", "可以。就这样。"), ("Um, can you check this?", "can you check this?"),
+        ("Right. Um, I think so.", "Right. I think so."), (".env 文件", ".env 文件")
+    ])
+    func aFillerTakesItsMarkWithIt(spoken: String, expected: String) {
+        #expect(TranscriptPostProcessor.clean(spoken, preferredLanguage: .chinese) == expected)
     }
 
-    @Test
-    func transcriptPostProcessorRemovesSubtitleSignOffHallucination() {
-        #expect(
-            TranscriptPostProcessor.clean(
-                "然后确保所有东西都说有办法好理解的这样子越完整越细节越好谢谢大家",
-                preferredLanguage: .chinese
-            ) == "然后确保所有东西都说有办法好理解的这样子越完整越细节越好"
-        )
-        #expect(
-            TranscriptPostProcessor.clean(
-                "你也幫我把我們的Harness換成我們想要的顏色的風格這樣子谢谢大家",
-                preferredLanguage: .chinese
-            ) == "你也幫我把我們的Harness換成我們想要的顏色的風格這樣子"
-        )
-        #expect(
-            TranscriptPostProcessor.clean("我们明天再同步一次进度 谢谢观看", preferredLanguage: .chinese)
-                == "我们明天再同步一次进度"
-        )
-        #expect(
-            TranscriptPostProcessor.clean(
-                "这个功能已经做完了 请不吝点赞 订阅 转发 打赏",
-                preferredLanguage: .chinese
-            ) == "这个功能已经做完了"
-        )
-    }
-
-    @Test
-    func transcriptPostProcessorKeepsSignOffWordsThatAreNotAtTheEnd() {
-        let spoken = "他会自动帮我写入一个谢谢大家就这四个字你帮我看一下这是为什么"
-
+    @Test(arguments: ["嗯。", "啊，", "就是。"])
+    func aFillerOnItsOwnIsKept(spoken: String) {
         #expect(TranscriptPostProcessor.clean(spoken, preferredLanguage: .chinese) == spoken)
     }
 
-    @Test
-    func transcriptPostProcessorPreservesStandaloneSignOff() {
-        #expect(TranscriptPostProcessor.clean("谢谢大家", preferredLanguage: .chinese) == "谢谢大家")
-    }
-
-    @Test
-    func transcriptPostProcessorPreservesStandaloneThankYou() {
-        #expect(TranscriptPostProcessor.clean("Thank you", preferredLanguage: .english) == "Thank you")
+    /// R2T2 does not invent the sign-offs Whisper did, so one at the end was said (ADR-021).
+    @Test(arguments: [
+        "好的，谢谢。", "我们明天再同步一次进度 Thank you", "这样就可以了，谢谢大家。", "谢谢大家",
+        "这个视频的字幕由我来写。"
+    ])
+    func transcriptPostProcessorKeepsTheWordsAtTheEnd(spoken: String) {
+        #expect(TranscriptPostProcessor.clean(spoken, preferredLanguage: .chinese) == spoken)
     }
 
     @Test

@@ -329,13 +329,21 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
     private let projector: OpaquePointer
     private let vocabulary: OpaquePointer
     private let lock = NSLock()
-    /// The prompt text before the audio that `context` still holds. It only changes with the
-    /// hotword list: a forced language comes after the audio (see `R2T2Prompt`).
-    private var evaluatedPrefix: [llama_token] = []
+    /// What `context` still holds of the last prompt, for the next decode to continue from.
+    private var evaluated = Evaluated()
     /// The last transcript, and how its recording began: later decodes of the same recording start
     /// with the same samples.
     private var previous: (opening: [Float], tokens: [llama_token]) = ([], [])
     private static let openingSamples = R2T2TranscriptionEngine.chunkSamples
+
+    private struct Evaluated {
+        /// The text before the audio. It only changes with the hotword list: a forced language
+        /// comes after the audio (see `R2T2Prompt`).
+        var prefix: [llama_token] = []
+        var audio = R2T2AudioBlocks()
+        /// The position after each audio block.
+        var blockEnds: [llama_pos] = []
+    }
 
     private static func makeContext(model: OpaquePointer, size: Int) -> OpaquePointer? {
         var params = llama_context_default_params()
@@ -463,10 +471,10 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
             }
             llama_free(context)
             context = expanded
-            evaluatedPrefix = []
+            evaluated = Evaluated()
         }
 
-        let position = try evaluate(chunks)
+        let position = try evaluate(chunks, of: samples)
         let opening = Array(samples.prefix(Self.openingSamples))
         let tokens = try generate(
             from: position,
@@ -477,36 +485,47 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
         return try detokenize(tokens)
     }
 
-    /// Runs the prompt through the model and returns the position after it. The text before the
-    /// audio is kept from the last decode when it has not changed; everything after it is dropped.
-    private func evaluate(_ chunks: OpaquePointer) throws -> llama_pos {
+    /// Runs the prompt through the model and returns the position after it. What the last decode
+    /// evaluated is kept up to the first difference: the text before the audio, then every audio
+    /// block that has not changed since. Everything after that is dropped.
+    private func evaluate(_ chunks: OpaquePointer, of samples: [Float]) throws -> llama_pos {
         let memory = llama_get_memory(context)
         let prefix = Self.textTokens(mtmd_input_chunks_get(chunks, 0))
-        var position: llama_pos = 0
+        let audio = R2T2AudioBlocks(samples)
+        var kept = Evaluated()
         var first = 0
-        if prefix.isEmpty == false, prefix == evaluatedPrefix,
-           llama_memory_seq_rm(memory, 0, llama_pos(prefix.count), -1) {
-            position = llama_pos(prefix.count)
-            first = 1
-        } else {
+        if prefix.isEmpty == false, prefix == evaluated.prefix {
+            kept.prefix = prefix
+            kept.blockEnds = Array(evaluated.blockEnds.prefix(audio.shared(with: evaluated.audio)))
+            first = 1 + kept.blockEnds.count
+        }
+        var position = kept.blockEnds.last ?? llama_pos(kept.prefix.count)
+        // Until the whole prompt has been evaluated, an error leaves nothing to continue from.
+        evaluated = Evaluated()
+        if first == 0 || llama_memory_seq_rm(memory, 0, position, -1) == false {
             // llama.h: clearing metadata invalidates every KV position without zero-filling the
             // entire backing buffer.
             llama_memory_clear(memory, false)
-            evaluatedPrefix = []
+            kept = Evaluated()
+            position = 0
+            first = 0
         }
 
         let count = mtmd_input_chunks_size(chunks)
         for index in first..<count {
+            let chunk = mtmd_input_chunks_get(chunks, index)
             let result = mtmd_helper_eval_chunk_single(
-                projector, context, mtmd_input_chunks_get(chunks, index), position, 0,
+                projector, context, chunk, position, 0,
                 Int32(llama_n_batch(context)), index == count - 1, &position
             )
             guard result == 0 else {
-                evaluatedPrefix = []
                 throw TranscriptionError.failed("llama.cpp could not evaluate R2T2 audio (error \(result)).")
             }
-            if index == 0 { evaluatedPrefix = prefix }
+            if mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_AUDIO { kept.blockEnds.append(position) }
         }
+        kept.prefix = prefix
+        kept.audio = audio
+        evaluated = kept
         return position
     }
 
@@ -532,7 +551,7 @@ final class R2T2LlamaRuntime: R2T2Runtime, @unchecked Sendable {
                 batch.logits[offset] = 1
             }
             guard llama_decode(context, batch) == 0 else {
-                evaluatedPrefix = []
+                evaluated = Evaluated()
                 throw TranscriptionError.failed("llama.cpp failed while decoding R2T2 text.")
             }
         }

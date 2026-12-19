@@ -59,7 +59,8 @@ struct R2T2StreamTests {
             await session.settle()
         }
         let previews = await runtime.seen.map { $0.count / block.count }
-        #expect(previews == [4, 24, 44, 74, 124, 184])
+        // 81 and 161 are the first previews after an eight-second audio block is finished.
+        #expect(previews == [4, 24, 44, 81, 135, 161, 221])
         #expect(try await session.finish() == "384000")
     }
 
@@ -238,7 +239,7 @@ struct R2T2StreamTests {
     func anEmptyPauseDecodeIsNeverCommitted() async throws {
         let runtime = EmptyFirstDecodeRuntime()
         let preview = StreamTestSignal()
-        let session = R2T2StreamSession(runtime: runtime, language: .mixed,
+        let session = R2T2StreamSession(runtime: runtime, language: .chinese,
                                        chineseScriptPreference: .followModel, policy: .decodingAtPauses, previewsEnabled: false,
                                        onPreview: { _ in Task { await preview.signal() } })
         await session.append(StreamTestAudio.speech(seconds: 7))
@@ -438,6 +439,160 @@ struct R2T2StreamTests {
         await #expect(throws: CancellationError.self) { try await session.finish() }
         #expect(await runtime.seen.isEmpty)
     }
+}
+
+struct R2T2WaitMarkerTests {
+    private let speech = StreamTestAudio.speech(seconds: 1)
+
+    @Test
+    func onlyMarkersAtTheEndAreRemoved() {
+        #expect(R2T2WaitMarker.removed(from: "那你的|") == "那你的")
+        #expect(R2T2WaitMarker.removed(from: "work ||") == "work")
+        #expect(R2T2WaitMarker.removed(from: "|").isEmpty)
+        #expect(R2T2WaitMarker.removed(from: "a | b") == "a | b")
+    }
+
+    @Test
+    func finishedAudioIsDecodedAgainWithSilenceWhenTheModelWaits() async throws {
+        let runtime = ScriptedRuntime(["那你的|", "那你的 actor"])
+        let text = try await R2T2SegmentDecoder.transcribe(speech, runtime: runtime, language: .chinese, hotwords: "")
+        #expect(text == "那你的 actor")
+        #expect(await runtime.seen == [speech, speech + R2T2WaitMarker.silence])
+    }
+
+    @Test
+    func finishedAudioIsDecodedOnceWhenTheModelDoesNotWait() async throws {
+        let runtime = ScriptedRuntime(["那你的 actor"])
+        _ = try await R2T2SegmentDecoder.transcribe(speech, runtime: runtime, language: .chinese, hotwords: "")
+        #expect(await runtime.seen == [speech])
+    }
+
+    @Test(arguments: [("嗯，|", "嗯，"), ("", "嗯，")])
+    func aMarkerNeverReachesTheTextEvenIfTheModelKeepsWaiting(second: String, expected: String) async throws {
+        let runtime = ScriptedRuntime(["嗯，|", second])
+        let text = try await R2T2SegmentDecoder.transcribe(speech, runtime: runtime, language: .chinese, hotwords: "")
+        #expect(text == expected)
+    }
+
+    @Test
+    func aPreviewHidesTheMarkerAndIsNotTakenAsTheFinalText() async throws {
+        let runtime = ScriptedRuntime(["那你的|", "那你的|", "那你的 actor"])
+        let shown = PreviewLog()
+        let session = R2T2StreamSession(runtime: runtime, language: .chinese, chineseScriptPreference: .simplified,
+                                       onPreview: { shown.append($0) })
+        await session.append(speech)
+        await session.settle()
+        #expect(shown.texts == ["那你的"])
+        // Nothing arrived after the preview, so without the marker it would have been reused.
+        #expect(try await session.finish() == "那你的 actor")
+        #expect(await runtime.seen == [speech, speech, speech + R2T2WaitMarker.silence])
+    }
+
+    @Test
+    func aSegmentCutFromALongRecordingIsCompletedToo() async throws {
+        let runtime = ScriptedRuntime(["前半|", "前半段", "后半段"])
+        let session = R2T2StreamSession(runtime: runtime, language: .chinese, chineseScriptPreference: .simplified,
+                                       previewsEnabled: false)
+        await session.append(StreamTestAudio.speech(seconds: 25))
+        await session.settle()
+        #expect(try await session.finish() == "前半段后半段")
+    }
+}
+
+struct R2T2AutoTests {
+    private let speech = StreamTestAudio.speech(seconds: 1)
+
+    @Test
+    func anEmptyAutoDecodeIsTriedAgainChineseFirst() async throws {
+        let runtime = ScriptedRuntime(["", "帮我 check 一下"])
+        let text = try await R2T2SegmentDecoder.transcribe(speech, runtime: runtime, language: .mixed, hotwords: "")
+        #expect(text == "帮我 check 一下")
+        #expect(await runtime.languages == [.mixed, .chinese])
+        #expect(await runtime.seen == [speech, speech])
+    }
+
+    @Test(arguments: [DictationRecognitionLanguage.chinese, .english])
+    func aChosenLanguageIsNotTriedAgain(language: DictationRecognitionLanguage) async throws {
+        let runtime = ScriptedRuntime([""])
+        #expect(try await R2T2SegmentDecoder.transcribe(speech, runtime: runtime, language: language, hotwords: "").isEmpty)
+        #expect(await runtime.languages == [language])
+    }
+
+    @Test
+    func autoIsNotTriedAgainWhenItWroteSomething() async throws {
+        let runtime = ScriptedRuntime(["language English<asr_text>Hello"])
+        #expect(try await R2T2SegmentDecoder.transcribe(speech, runtime: runtime, language: .mixed, hotwords: "") == "Hello")
+        #expect(await runtime.languages == [.mixed])
+    }
+}
+
+struct R2T2AudioBlocksTests {
+    private let rate = R2T2Paths.sampleRate
+
+    @Test
+    func finishedBlocksAreSharedAndTheUnfinishedOneIsNot() {
+        let recording = Self.tone(seconds: 20)
+        let preview = R2T2AudioBlocks(Array(recording[..<(17 * rate)]))
+        #expect(R2T2AudioBlocks(recording).shared(with: preview) == 2)
+        #expect(R2T2AudioBlocks(recording).shared(with: R2T2AudioBlocks(Array(recording[..<(9 * rate)]))) == 1)
+        // The last frame of a block needs 200 samples more than the block.
+        #expect(R2T2AudioBlocks(recording).shared(with: R2T2AudioBlocks(Array(recording[..<(8 * rate)]))) == 0)
+        #expect(R2T2AudioBlocks(recording).shared(with: R2T2AudioBlocks(Array(recording[..<(8 * rate + 200)]))) == 1)
+        #expect(R2T2AudioBlocks(recording).shared(with: R2T2AudioBlocks()) == 0)
+    }
+
+    @Test
+    func nothingIsSharedOnceSomethingLouderWasSaid() {
+        var recording = Self.tone(seconds: 20)
+        let preview = R2T2AudioBlocks(Array(recording[..<(17 * rate)]))
+        for index in (18 * rate)..<(19 * rate) { recording[index] *= 1.2 }
+        #expect(R2T2AudioBlocks(recording).shared(with: preview) == 0)
+    }
+
+    @Test
+    func anotherRecordingSharesNothing() {
+        let recording = Self.tone(seconds: 20)
+        var other = recording
+        other[100] = 0
+        #expect(R2T2AudioBlocks(recording).shared(with: R2T2AudioBlocks(other)) == 0)
+    }
+
+    @Test
+    func theSameRecordingSharesEverything() {
+        let recording = Self.tone(seconds: 3)
+        #expect(R2T2AudioBlocks(recording).shared(with: R2T2AudioBlocks(recording)) == .max)
+    }
+
+    @Test
+    func theNextBlockFinishesJustAfterEightSeconds() {
+        #expect(R2T2AudioBlocks.nextFinish(after: 0) == 8 * rate + 200)
+        #expect(R2T2AudioBlocks.nextFinish(after: 8 * rate + 199) == 8 * rate + 200)
+        #expect(R2T2AudioBlocks.nextFinish(after: 8 * rate + 200) == 16 * rate + 200)
+    }
+
+    private static func tone(seconds: Int) -> [Float] {
+        (0..<(seconds * R2T2Paths.sampleRate)).map { 0.1 * sin(Float($0 % 16_000) * 0.2) }
+    }
+}
+
+/// Returns the given texts in order.
+private actor ScriptedRuntime: R2T2Runtime {
+    private(set) var seen: [[Float]] = []
+    private(set) var languages: [DictationRecognitionLanguage] = []
+    private var texts: [String]
+    init(_ texts: [String]) { self.texts = texts }
+    func transcribe(samples: [Float], language: DictationRecognitionLanguage, hotwords: String) async throws -> String {
+        seen.append(samples)
+        languages.append(language)
+        return texts.removeFirst()
+    }
+}
+
+private final class PreviewLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String] = []
+    var texts: [String] { lock.withLock { stored } }
+    func append(_ text: String) { lock.withLock { stored.append(text) } }
 }
 
 private actor SampleRecordingRuntime: R2T2Runtime {
