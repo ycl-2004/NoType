@@ -16,6 +16,9 @@ All notable user-facing changes to NoType are recorded here.
 
 ### Fixed
 
+- Recordings over 24 s are split at a pause. At an ordinary speaking volume on the built-in microphone
+  the split nearly always fell 19.2 s in, often in the middle of a word, and the words around it could
+  come out wrong or go missing. See ADR-020.
 - The menu no longer becomes wider when the status or an error is long.
 - **Show Live Transcript** is greyed out while the overlay is off, and deleting the model while
   recording. Both looked available and did nothing.

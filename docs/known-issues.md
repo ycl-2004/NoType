@@ -35,22 +35,12 @@ Three deliberate limits remain:
 anywhere; such a clip is still decoded, and the sign-off hallucination is caught downstream by
 post-processing rather than prevented.
 
-**The same detector also picks split points.** `AudioChunker` reuses `AudioEnergyVAD` to find
-where to cut a recording over 24s, so the 0.02 threshold above governs both trimming and splitting.
-A threshold that treats a noisy room as speech would produce hard cuts at the chunk limit instead of
-cuts at pauses — degraded, but not lost audio. A threshold above the speech finds pauses that are
-not pauses, and a cut placed in one lands mid-word. That is what happens on the built-in
-microphone: in the debug logs of 2026-12-14 and 12-15, 9 of 31 dictations ran over 24s, and of the
-11 cuts recoverable from those logs 8 fell on frames more than 10 dB above the room noise, although
-every one of those search windows held a pause of at least 0.4s. With almost no frame over the
-threshold the whole window counts as one silent run, and its midpoint, 19.2s into the segment, is
-where the cut goes. No audio is lost; the words at the cut are decoded in two halves.
-
-**Streaming uses two different silence checks.** The 24-second split still uses the fixed
-threshold. `RoomNoiseGate` uses the recording’s own noise floor to decide when to stop
-[collecting the end of the last word](decisions/016-keep-recording-after-stop.md).
-It also drives the optional [shadow comparison](decisions/015-decode-at-pauses.md).
-Standard dictation keeps the captured tail. The shadow never replaces the delivered text.
+**Only the trimmer uses the fixed threshold.** Split points in recordings over 24 s
+([ADR-020](decisions/020-cut-long-recordings-at-pauses.md)), the end of the last word
+([ADR-016](decisions/016-keep-recording-after-stop.md)) and the optional
+[shadow comparison](decisions/015-decode-at-pauses.md) all use `RoomNoiseGate`, which reads the
+recording's own noise floor. Standard dictation keeps the captured tail. The shadow never replaces
+the delivered text.
 
 ### 4. A transcript consisting only of a hallucination is still inserted
 
@@ -209,8 +199,10 @@ Recordings over 24 seconds are decoded as independent segments (`AudioChunker`),
 cannot see the text that follows it. In an 86s dictation on 2026-11-26 all three cuts landed
 mid-sentence and each produced a full stop plus a stray space. `TranscriptSegmentJoiner` now turns a
 closing `。` at a cut into `，` and removes the space; a real sentence end at a cut becomes a comma.
-The 24s limit was measured on Qwen3-ASR 0.6B (ADR-008) and has not been measured on R2T2; a longer
-limit would mean fewer cuts.
+Cuts fall in pauses ([ADR-020](decisions/020-cut-long-recordings-at-pauses.md)), so some of them are
+real sentence ends, but most are still commas: of 28 cuts the model closed with `。` in
+that measurement, 17 were commas in the reference text. The 24s limit was measured on Qwen3-ASR 0.6B
+(ADR-008) and has not been measured on R2T2; a longer limit would mean fewer cuts.
 
 ---
 

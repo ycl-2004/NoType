@@ -12,7 +12,7 @@ enum R2T2SegmentDecoder {
     static func ranges(for samples: [Float]) -> [Range<Int>] {
         let vad = AudioEnergyVAD()
         return AudioChunker.chunkRanges(
-            voiceActivity: vad.voiceActivity(in: samples), totalSamples: samples.count,
+            levels: vad.decibelsBelowFullScale(in: samples), totalSamples: samples.count,
             samplesPerFrame: vad.frameLengthSamples, sampleRate: R2T2Paths.sampleRate
         )
     }

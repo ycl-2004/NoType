@@ -29,14 +29,21 @@ enum AudioChunker {
     /// first pause in a sentence would end the chunk and produce many tiny segments.
     static let earliestSplitFraction = 0.6
 
+    /// Where a chunk has no pause, the cut goes into its quietest stretch of this many frames: 0.3 s,
+    /// the shortest gap that still leaves a whole quiet frame on each side of the cut.
+    static let quietestStretchFrames = 3
+
     /// Sample ranges to decode, in order. A recording short enough to decode whole returns one range.
     ///
+    /// `levels` holds each frame's level in decibels below full scale, as `RoomNoiseGate` reads them.
+    ///
     /// Splits land in the middle of the longest pause available, so a cut falls between words rather
-    /// than through one. When a chunk contains no pause at all — continuous speech for the full
-    /// duration — it is cut at the limit anyway: a hard cut loses a word boundary, while not cutting
-    /// loses everything past the model's usable range.
+    /// than through one. A pause is told from speech by the chunk's own room noise: a fixed level
+    /// that ordinary speech stays under takes the whole chunk for one pause and cuts mid-word. When
+    /// there is no pause, or the room cannot be told from speech, the cut goes into the quietest
+    /// moment there is. It is always made: not cutting loses everything past the model's usable range.
     static func chunkRanges(
-        voiceActivity: [Bool],
+        levels: [Int],
         totalSamples: Int,
         samplesPerFrame: Int,
         sampleRate: Int
@@ -61,7 +68,8 @@ enum AudioChunker {
 
             let hardEnd = min(start + maximumChunkSamples, totalSamples)
             let end = quietestSplit(
-                voiceActivity: voiceActivity,
+                levels: levels,
+                chunkStart: start,
                 searchStart: start + earliestOffset,
                 searchEnd: hardEnd,
                 samplesPerFrame: samplesPerFrame
@@ -80,47 +88,52 @@ enum AudioChunker {
         return ranges
     }
 
-    /// The midpoint of the longest silent run inside the search window, or `nil` when the window
-    /// holds no silence.
+    /// The midpoint of the longest pause inside the search window, or of its quietest stretch when
+    /// it holds no pause. `nil` when the window is too short to hold a stretch.
     private static func quietestSplit(
-        voiceActivity: [Bool],
+        levels: [Int],
+        chunkStart: Int,
         searchStart: Int,
         searchEnd: Int,
         samplesPerFrame: Int
     ) -> Int? {
-        guard searchEnd > searchStart else { return nil }
-
         let firstFrame = max(0, searchStart / samplesPerFrame)
-        let lastFrame = min(voiceActivity.count, (searchEnd + samplesPerFrame - 1) / samplesPerFrame)
+        let lastFrame = min(levels.count, searchEnd / samplesPerFrame)
         guard firstFrame < lastFrame else { return nil }
 
-        var bestRun: Range<Int>?
-        var currentRunStart: Int?
+        var gate = RoomNoiseGate()
+        for level in levels[(chunkStart / samplesPerFrame)..<lastFrame] { gate.hear(level) }
 
-        for frame in firstFrame..<lastFrame {
-            if voiceActivity[frame] {
-                if let runStart = currentRunStart {
-                    bestRun = longer(bestRun, than: runStart..<frame)
-                    currentRunStart = nil
-                }
-            } else if currentRunStart == nil {
-                currentRunStart = frame
-            }
-        }
-        if let runStart = currentRunStart {
-            bestRun = longer(bestRun, than: runStart..<lastFrame)
-        }
+        let window = firstFrame..<lastFrame
+        guard let stretch = longestPause(in: window, levels: levels, gate: gate)
+            ?? quietestStretch(in: window, levels: levels) else { return nil }
 
-        guard let run = bestRun else { return nil }
-
-        let midpointFrame = run.lowerBound + (run.count / 2)
-        let split = midpointFrame * samplesPerFrame
-        // The midpoint can land outside the window when a silent run starts before it.
-        return min(max(split, searchStart), searchEnd)
+        return (stretch.lowerBound + stretch.count / 2) * samplesPerFrame
     }
 
-    private static func longer(_ current: Range<Int>?, than candidate: Range<Int>) -> Range<Int> {
-        guard let current, current.count >= candidate.count else { return candidate }
-        return current
+    private static func longestPause(in window: Range<Int>, levels: [Int], gate: RoomNoiseGate) -> Range<Int>? {
+        var longest: Range<Int>?
+        var start = window.lowerBound
+        for frame in window {
+            if gate.isSpeech(levels[frame]) {
+                start = frame + 1
+            } else if frame + 1 - start > (longest?.count ?? 0) {
+                longest = start..<(frame + 1)
+            }
+        }
+        return longest
+    }
+
+    /// Stretches are compared by their loudest frame, then by the sum of their levels. The latest
+    /// of equals wins, which leaves the least audio for the next chunk.
+    private static func quietestStretch(in window: Range<Int>, levels: [Int]) -> Range<Int>? {
+        guard window.count >= quietestStretchFrames else { return nil }
+        return (window.lowerBound...(window.upperBound - quietestStretchFrames))
+            .reversed()
+            .map { $0..<($0 + quietestStretchFrames) }
+            .max { left, right in
+                let (a, b) = (levels[left], levels[right])
+                return (a.min() ?? 0, a.reduce(0, +)) < (b.min() ?? 0, b.reduce(0, +))
+            }
     }
 }

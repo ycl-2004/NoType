@@ -65,22 +65,27 @@ enum AudioSamplesLoader {
     }
 }
 
-/// Small energy VAD that trims a silent tail and picks split points. The threshold and 100 ms
-/// frame match the previous local implementation's behavior. The threshold is above ordinary speech
-/// on the built-in microphone at a low input volume (known issue 2). Pauses while streaming are
-/// found by `StreamingVoiceActivity`, which shares the frame and the level but not the threshold.
+/// Small energy VAD that trims a silent tail. The threshold and 100 ms frame match the previous
+/// local implementation's behavior. The threshold is above ordinary speech on the built-in
+/// microphone at a low input volume (known issue 2). Pauses while streaming and split points are
+/// found by `RoomNoiseGate`, which shares the frame and the level but not the threshold.
 struct AudioEnergyVAD {
     let frameLengthSamples = 1_600
     let energyThreshold: Float = 0.02
 
     func voiceActivity(in waveform: [Float]) -> [Bool] {
-        guard waveform.isEmpty == false else { return [] }
+        frames(of: waveform).map(isVoiced)
+    }
 
-        let frameCount = (waveform.count + frameLengthSamples - 1) / frameLengthSamples
-        return (0..<frameCount).map { frameIndex in
-            let start = frameIndex * frameLengthSamples
-            let end = min(start + frameLengthSamples, waveform.count)
-            return isVoiced(waveform[start..<end])
+    /// Each frame's level on the scale `RoomNoiseGate` and the debug log use.
+    func decibelsBelowFullScale(in waveform: [Float]) -> [Int] {
+        frames(of: waveform).map { RoomNoiseGate.decibelsBelowFullScale(level(of: $0)) }
+    }
+
+    /// The waveform frame by frame. The last frame may be shorter.
+    private func frames(of waveform: [Float]) -> [ArraySlice<Float>] {
+        stride(from: 0, to: waveform.count, by: frameLengthSamples).map {
+            waveform[$0..<min($0 + frameLengthSamples, waveform.count)]
         }
     }
 
