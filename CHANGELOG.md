@@ -4,6 +4,10 @@ All notable user-facing changes to NoType are recorded here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
+Release: [v0.6.0](https://github.com/ycl-2004/NoType/releases/tag/v0.6.0)
+
 ### Added
 
 - Successful copies and insertions log how long each stage took. R2T2 logs levels and
@@ -49,6 +53,13 @@ All notable user-facing changes to NoType are recorded here.
 - The overlay's waveform moves more at an ordinary speaking volume.
 - Text is inserted about 0.26 s sooner when the target app stayed in front. The fixed waits before
   pasting now apply only when NoType has to bring that app back to the front first.
+
+### Verification
+
+- 258 tests passed across 37 suites.
+- Release app version `0.6.0` (`CFBundleVersion` 6) passed whole-bundle signature verification
+  (ad-hoc), and the ZIP passed archive integrity verification.
+- Release ZIP SHA-256: `bea8184e121c6c464e7c36c7f179da0a00dc75f37573a2213862005e3dd78fa6`.
 
 ## [0.5.0] - 2026-11-26
 
