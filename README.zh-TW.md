@@ -336,7 +336,7 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 - R2T2 模型在第一次使用時下載，而不是打包進 App；全新安裝在第一次 R2T2 聽寫前需要網路連線。
 - 熱詞對獨特的人名與技術詞彙有幫助，但 `NoType` 仍可能被拆成 `no type`。
 - R2T2 在 [Auto 模式下可能整段空白](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)。主要用中文口述的人可在 R2T2 下改用 `中文优先`。
-- 超過 24 秒的錄音會分段解碼，切點處的標點是近似的：段尾的 `。` 會改成 `，`。
+- 超過 24 秒的錄音會在停頓處切開、分段解碼，切點處的標點是近似的：段尾的 `。` 會改成 `，`。
 - macOS Speech 引擎需要 macOS 26 或更高版本，且無法判斷說話語言；選擇 macOS Speech 時，Auto 會使用 R2T2。
 - macOS Speech 目前沒有自訂詞彙表；在另一種語言中說出專有名詞時，可能會被音譯，而不是按預期拼寫。
 
@@ -363,6 +363,7 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 - [ADR-017：選單版面](docs/decisions/017-menu-layout.md) — 第一層放什麼，以及為什麼狀態文字不會撐寬選單。
 - [ADR-018：R2T2 記憶體與預覽頻率](docs/decisions/018-r2t2-memory-and-previews.md) — 解碼器上限、記憶體內串流與回放量測。
 - [ADR-019：停止時沿用預覽](docs/decisions/019-reuse-the-preview-at-stop.md) — 最終解碼如何核對預覽而不是重寫一遍，以及文字為什麼不變。
+- [ADR-020：長錄音切在停頓處](docs/decisions/020-cut-long-recordings-at-pauses.md) — 超過 24 秒的錄音怎麼切段，以及切點附近的錯字少了多少。
 
 ## 第三方條款
 

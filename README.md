@@ -425,7 +425,7 @@ before treating a build as a public, notarized release.
 - The R2T2 model is downloaded on first use rather than bundled, so a new install needs a network connection before its first R2T2 dictation.
 - Hotwords can help with spelling and capitalization, but R2T2 may still split `NoType` into `no type`.
 - [Auto can return no text](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto), especially with hotwords. If you mainly speak Chinese, try **中文优先** with R2T2.
-- Recordings longer than 24 seconds are decoded in segments. Punctuation at a cut is approximated: a segment's closing `。` becomes `，`.
+- Recordings longer than 24 seconds are decoded in segments, cut at a pause. Punctuation at a cut is approximated: a segment's closing `。` becomes `，`.
 - The macOS Speech engine requires macOS 26 or later and cannot detect the spoken language, so Auto uses R2T2 when macOS Speech is selected.
 - The macOS Speech engine has no custom-vocabulary list yet, so proper nouns spoken inside another language can be transliterated rather than spelled.
 
@@ -452,6 +452,7 @@ before treating a build as a public, notarized release.
 - [ADR-017: Menu layout](docs/decisions/017-menu-layout.md) — what is on the first level, and why no status can widen the menu.
 - [ADR-018: R2T2 memory and preview scheduling](docs/decisions/018-r2t2-memory-and-previews.md) — decoder limits, in-memory streaming and replay measurements.
 - [ADR-019: Reuse the preview at stop](docs/decisions/019-reuse-the-preview-at-stop.md) — how the final decode checks the preview instead of writing it again, and why the text stays the same.
+- [ADR-020: Cut long recordings at pauses](docs/decisions/020-cut-long-recordings-at-pauses.md) — how a recording over 24 seconds is split, and what that does to errors at the cuts.
 
 ## Third-party terms
 
