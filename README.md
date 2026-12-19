@@ -51,6 +51,7 @@ sentence, needs no account, and never uploads audio.
 
 > **Distribution status.** The current release is `0.6.0`. It is ad-hoc signed
 > and not notarized by Apple, so macOS asks you to approve the first launch.
+> This page describes the code on `main`, which is [ahead of 0.6.0](#not-in-060-yet).
 
 ## Quick start
 
@@ -157,23 +158,23 @@ Error rates for R2T2, measured offline on an Apple M4 with 16 GB. Lower is bette
 
 | Test | `中文优先` | `Auto` |
 | --- | ---: | ---: |
-| Public conversations, mixed Chinese and English: 358 clips, 2 speakers, from [ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) (errors per Chinese character or English word) | 9.79% | 14.16% |
+| Public conversations, mixed Chinese and English: 358 clips, 2 speakers, from [ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) (errors per Chinese character or English word) | 9.62% | 13.21% |
 | Passages read aloud by the maintainer: 5 clips (errors per character) | 3.61% | 4.90% |
 
-These are without hotwords. With 14 hotwords, `中文优先` reached 9.66% and 3.09%,
-but the model on `Auto` [wrote nothing](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
-for 148 of the 358 mixed clips; NoType then transcribes the recording again as `中文优先`. **Choose `中文优先` if you mostly speak Chinese.** For speech that is all English, choose `English` or `Auto`: `中文优先` [may translate it](docs/known-issues.md#14-中文优先-can-translate-all-english-speech).
+These are without hotwords. With 14 hotwords, `中文优先` reached 9.54% and 3.09%, and
+`Auto` 10.29% and 3.35%. On `Auto` the model itself often [writes nothing](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
+when there are hotwords; NoType then transcribes the recording again as `中文优先`. **Choose `中文优先` if you mostly speak Chinese.** For speech that is all English, choose `English` or `Auto`: `中文优先` [may translate it](docs/known-issues.md#14-中文优先-can-translate-all-english-speech).
 
 Additional public benchmarks on the same Mac (200 sampled clips per dataset, no hotwords):
 
 | Dataset | Mode | Error rate | Median decode |
 | --- | --- | ---: | ---: |
-| [AISHELL-1](https://huggingface.co/datasets/AudioLLMs/aishell_1_zh_test) (Mainland Mandarin, CER) | `中文优先` | 2.83% (2.15% non-empty) | 0.43 s |
-| [Common Voice 19 zh-TW](https://huggingface.co/datasets/JacobLinCool/common_voice_19_0_zh-TW) (Taiwanese Mandarin, CER) | `中文优先` | 4.08% | 0.35 s |
-| [WenetSpeech Meeting](https://huggingface.co/datasets/lmms-lab/WenetSpeech_temp) (multi-speaker Mandarin meetings, CER) | `中文优先` | 5.92% | 0.50 s |
-| [LibriSpeech test-other](https://huggingface.co/datasets/AudioLLMs/librispeech_test_other) (accented/noisy English, WER) | `English` | 3.68% | 0.55 s |
-| [NTU ML2021](https://huggingface.co/datasets/ky552/ML2021_ASR_ST) (Taiwanese Mandarin + English tech terms, MER) | `中文优先` | 13.82% (7.41% excl. math formulas) | 0.37 s |
-| [SEAME dev_man](https://huggingface.co/datasets/AudioLLMs/seame_dev_man) (Singapore/Malaysia fast code-switching, MER) | `中文优先` | 26.32% | 0.40 s |
+| [AISHELL-1](https://huggingface.co/datasets/AudioLLMs/aishell_1_zh_test) (Mainland Mandarin, CER) | `中文优先` | 2.83% (2.15% non-empty) | 0.30 s |
+| [Common Voice 19 zh-TW](https://huggingface.co/datasets/JacobLinCool/common_voice_19_0_zh-TW) (Taiwanese Mandarin, CER) | `中文优先` | 3.96% | 0.24 s |
+| [WenetSpeech Meeting](https://huggingface.co/datasets/lmms-lab/WenetSpeech_temp) (multi-speaker Mandarin meetings, CER) | `中文优先` | 6.11% | 0.36 s |
+| [LibriSpeech test-other](https://huggingface.co/datasets/AudioLLMs/librispeech_test_other) (accented/noisy English, WER) | `English` | 3.68% | 0.40 s |
+| [NTU ML2021](https://huggingface.co/datasets/ky552/ML2021_ASR_ST) (Taiwanese Mandarin + English tech terms, MER) | `中文优先` | 13.55% (6.96% excl. math formulas) | 0.23 s |
+| [SEAME dev_man](https://huggingface.co/datasets/AudioLLMs/seame_dev_man) (Singapore/Malaysia fast code-switching, MER) | `中文优先` | 26.24% | 0.26 s |
 
 In 99 everyday dictations on the same Mac, the median wait from stop to inserted
 text was about 0.7 seconds for recordings up to 5 seconds and 1.2 to 1.7 seconds
@@ -186,7 +187,7 @@ for recordings over 15 seconds. Methods, full breakdowns, and the other models t
 - Audio is transcribed on your Mac by llama.cpp with Metal, or by the recognizer built into macOS. It is never uploaded.
 - NoType has no account, analytics, or telemetry. It connects to Hugging Face to download R2T2. With macOS Speech, macOS may download a language model from Apple.
 - R2T2 keeps audio in memory. macOS Speech uses a temporary WAV file, deleted after each attempt.
-- A debug log stays on your Mac for up to five days, capped at 2 MiB. It records timings, text lengths, and which app you dictated into. It does not contain what you said.
+- A debug log stays on your Mac for up to five days, capped at 2 MiB. It records timings, text lengths, and which app you dictated into. It does not contain what you said. In 0.6.0 it does when you use macOS Speech, so read it before sharing.
 - `Insert + Copy`, `Copy Only`, and pasting write to the clipboard, where a clipboard manager may keep a copy.
 
 | Permission | Why it is needed |
@@ -200,6 +201,17 @@ for recordings over 15 seconds. Methods, full breakdowns, and the other models t
 NoType [`0.6.0`](https://github.com/ycl-2004/NoType/releases/tag/v0.6.0) puts text
 in sooner after you stop, splits long recordings at pauses, and has a shorter
 menu. See the [release notes](docs/releases/0.6.0.md) and [changelog](CHANGELOG.md).
+
+### Not in 0.6.0 yet
+
+These are on `main` and will be in the next release. Until then, in 0.6.0:
+
+- A new installation always starts in `Auto`.
+- `Auto` can finish without any text, mostly with hotwords. Use `中文优先` if that happens.
+- A dictation can end with a stray `|` and without its last word.
+- A short `谢谢` or `Thank you` at the very end can be removed even when you said it.
+
+The [changelog](CHANGELOG.md#unreleased) has the full list.
 
 | Artifact | Purpose |
 | --- | --- |

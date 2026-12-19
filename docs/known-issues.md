@@ -81,9 +81,10 @@ quality. Cleanup is not being pursued until a Chinese-capable option is cheap in
 ### 13. R2T2 can return an empty transcript in Auto
 
 **Handled for Auto.** When Auto returns nothing, the same audio is decoded again as 中文优先
-([ADR-023](decisions/023-retry-auto-as-chinese-first.md)). On 150 mixed clips that left none of the 62
-empty results, and 140 clips of silence and noise still returned nothing. The measurements below are
-of the model itself, without the retry.
+([ADR-023](decisions/023-retry-auto-as-chinese-first.md)). All 173 ASCEND clips that came back
+empty with 14 hotwords now have text ([results](../outputs/notype-asr-benchmark.md#现在的表现)), and 140
+clips of silence and noise still return nothing. The measurements below are of the model itself,
+without the retry.
 
 **Still open.** 中文优先 is rarely empty too, or stops mid-sentence, and trying again does not help. Five
 public clips where it happened were decoded seven ways on 2026-12-20: with and without hotwords, as
@@ -96,7 +97,7 @@ Auto returned no text on 173 of 441 ASCEND clips with 14 hotwords and 4 of 441 w
 an empty list. Both 中文优先 settings returned text for all 441 clips. All four settings
 returned text for the five personal recordings.
 
-In the broader 2026-12-19 [six-dataset check](../outputs/notype-asr-benchmark.md#r2t2多语种与多口音公开集实测)
+In the broader 2026-12-19 [six-dataset check](../outputs/notype-asr-benchmark.md#六个公开集)
 (1,200 clips, no hotwords), `中文优先` also returned empty transcripts on 3 of 1,000 clips
 (`0.3%`, including 6.08 s normal-volume `aishell1/01828`, RMS 0.0577, plus two short SEAME
 clips) and stopped mid-sentence on `aishell1/00569` and `aishell1/01741`. A further 14 clips ended

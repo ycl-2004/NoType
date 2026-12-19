@@ -45,6 +45,7 @@ NoType 是原生的 macOS 選單列語音輸入工具。連按兩下 **Command**
 | 不包含 | 音檔或會議轉寫、AI 改寫、聽寫歷史記錄 |
 
 > **發佈狀態。** 目前版本是 `0.6.0`，採用 ad-hoc 簽名，尚未經 Apple 公證，所以第一次開啟時 macOS 會要求你確認。
+> 本頁說明的是 `main` 上的程式碼，[比 0.6.0 新](#060-還沒有的改動)。
 
 ## 快速開始
 
@@ -139,21 +140,21 @@ open /Applications/NoType.app
 
 | 測試 | `中文优先` | `Auto` |
 | --- | ---: | ---: |
-| 公開對話的中英混說：[ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) 的 358 段、2 位說話者（每個漢字或英文單詞算一個單位） | 9.79% | 14.16% |
+| 公開對話的中英混說：[ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) 的 358 段、2 位說話者（每個漢字或英文單詞算一個單位） | 9.62% | 13.21% |
 | 作者照稿朗讀：5 段（按字元計） | 3.61% | 4.90% |
 
-上表沒有使用熱詞。加入 14 個熱詞後，`中文优先` 是 9.66% 和 3.09%；模型在 `Auto` 下則有 148 段（共 358 段混說）[沒有寫出任何文字](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)，NoType 會改用 `中文优先` 再轉寫一次。**以中文為主時請用 `中文优先`。** 整段都說英文時請改用 `English` 或 `Auto`，因為 `中文优先` [可能會翻譯成中文](docs/known-issues.md#14-中文优先-can-translate-all-english-speech)。
+上表沒有使用熱詞。加入 14 個熱詞後，`中文优先` 是 9.54% 和 3.09%，`Auto` 是 10.29% 和 3.35%。有熱詞時，模型在 `Auto` 下常常[沒有寫出任何文字](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)，NoType 會改用 `中文优先` 再轉寫一次。**以中文為主時請用 `中文优先`。** 整段都說英文時請改用 `English` 或 `Auto`，因為 `中文优先` [可能會翻譯成中文](docs/known-issues.md#14-中文优先-can-translate-all-english-speech)。
 
 同一台Mac上另以6個公開測試集各固定抽樣200段（關熱詞）覆測不同口音與語境。
 
 | 測試集 | 模式 | 錯誤率 | 單段解碼中位數 |
 | --- | --- | ---: | ---: |
-| [AISHELL-1](https://huggingface.co/datasets/AudioLLMs/aishell_1_zh_test)（大陸標準普通話，CER） | `中文优先` | 2.83%（非空2.15%） | 0.43秒 |
-| [Common Voice 19 zh-TW](https://huggingface.co/datasets/JacobLinCool/common_voice_19_0_zh-TW)（台灣華語，CER） | `中文优先` | 4.08% | 0.35秒 |
-| [WenetSpeech Meeting](https://huggingface.co/datasets/lmms-lab/WenetSpeech_temp)（多人會議與遠場雜訊，CER） | `中文优先` | 5.92% | 0.50秒 |
-| [LibriSpeech test-other](https://huggingface.co/datasets/AudioLLMs/librispeech_test_other)（口音與雜訊純英文，WER） | `English` | 3.68% | 0.55秒 |
-| [NTU ML2021](https://huggingface.co/datasets/ky552/ML2021_ASR_ST)（台灣華語＋英文技術詞混說，MER） | `中文优先` | 13.82%（不含數學公式7.41%） | 0.37秒 |
-| [SEAME dev_man](https://huggingface.co/datasets/AudioLLMs/seame_dev_man)（新馬華語高速混說，MER） | `中文优先` | 26.32% | 0.40秒 |
+| [AISHELL-1](https://huggingface.co/datasets/AudioLLMs/aishell_1_zh_test)（大陸標準普通話，CER） | `中文优先` | 2.83%（非空2.15%） | 0.30秒 |
+| [Common Voice 19 zh-TW](https://huggingface.co/datasets/JacobLinCool/common_voice_19_0_zh-TW)（台灣華語，CER） | `中文优先` | 3.96% | 0.24秒 |
+| [WenetSpeech Meeting](https://huggingface.co/datasets/lmms-lab/WenetSpeech_temp)（多人會議與遠場雜訊，CER） | `中文优先` | 6.11% | 0.36秒 |
+| [LibriSpeech test-other](https://huggingface.co/datasets/AudioLLMs/librispeech_test_other)（口音與雜訊純英文，WER） | `English` | 3.68% | 0.40秒 |
+| [NTU ML2021](https://huggingface.co/datasets/ky552/ML2021_ASR_ST)（台灣華語＋英文技術詞混說，MER） | `中文优先` | 13.55%（不含數學公式6.96%） | 0.23秒 |
+| [SEAME dev_man](https://huggingface.co/datasets/AudioLLMs/seame_dev_man)（新馬華語高速混說，MER） | `中文优先` | 26.24% | 0.26秒 |
 
 同一台 Mac 上的 99 次日常聽寫，從停止到文字插入的等待中位數：5 秒以內的錄音約 0.7 秒，超過 15 秒的錄音為 1.2 至 1.7 秒。測試方法、細項拆解和其他模型的結果見[實測記錄](outputs/notype-asr-benchmark.md)與 [ADR-018](docs/decisions/018-r2t2-memory-and-previews.md)。
 
@@ -162,7 +163,7 @@ open /Applications/NoType.app
 - 音訊由 llama.cpp 與 Metal，或 macOS 內建的辨識器在你的 Mac 上轉寫，不會上傳。
 - NoType 沒有帳號、分析或遙測。它只會連線到 Hugging Face 下載 R2T2；使用 macOS Speech 時，macOS 可能向 Apple 下載語言模型。
 - R2T2 的音訊只放在記憶體。macOS Speech 使用暫存 WAV 檔，每次嘗試後都會刪除。
-- 除錯日誌只留在你的 Mac，最多保留五天，上限 2 MiB。內容包括耗時、文字長度，以及你在哪個 App 聽寫。不包含你說的話。
+- 除錯日誌只留在你的 Mac，最多保留五天，上限 2 MiB。內容包括耗時、文字長度，以及你在哪個 App 聽寫。不包含你說的話。0.6.0 使用 macOS Speech 時仍會包含轉寫文字，分享前請先檢查。
 - `Insert + Copy`、`Copy Only` 和貼上都會寫入剪貼簿，剪貼簿管理工具可能保留副本。
 
 | 權限 | 用途 |
@@ -174,6 +175,17 @@ open /Applications/NoType.app
 ## 目前版本
 
 NoType [`0.6.0`](https://github.com/ycl-2004/NoType/releases/tag/v0.6.0) 縮短了停止後的等待，長錄音改在停頓處分段，選單也更精簡。詳見[發佈說明](docs/releases/0.6.0.md)與[變更記錄](CHANGELOG.md)（英文）。
+
+### 0.6.0 還沒有的改動
+
+以下已在 `main`，會隨下一版發佈。在那之前，0.6.0 的情況是：
+
+- 新安裝一律從 `Auto` 開始。
+- `Auto` 可能沒有輸出任何文字，多半發生在使用熱詞時。遇到時請改用 `中文优先`。
+- 聽寫結尾可能多出一個 `|`，並少掉最後一個詞。
+- 句末簡短的「谢谢」或「Thank you」，即使你真的說了也可能被刪掉。
+
+完整清單見[變更記錄](CHANGELOG.md#unreleased)。
 
 | 檔案 | 用途 |
 | --- | --- |

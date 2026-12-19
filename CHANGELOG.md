@@ -11,8 +11,8 @@ All notable user-facing changes to NoType are recorded here.
   recording once more with a short silence after it, which usually brings the word back, and never
   shows or inserts the `|`. See ADR-021.
 - `Auto` could finish without any text, mostly with hotwords. NoType now transcribes such a recording
-  again as 中文优先. On 150 mixed test clips this filled all 62 empty results, and silence and noise
-  still produced no text. See ADR-023.
+  again as 中文优先. On 358 public mixed clips with hotwords, empty results went from 148 to none and
+  the error rate from 57.59% to 10.29%. Silence and noise still produce no text. See ADR-023.
 - "谢谢", "Thank you" and similar words at the end of a dictation are no longer removed.
 - A dictation that starts with a filler no longer starts with its comma: "嗯，好的" gave "，好的".
   "嗯。" on its own is kept.
@@ -24,8 +24,9 @@ All notable user-facing changes to NoType are recorded here.
 ### Changed
 
 - The wait after stop is shorter when more than eight seconds of speech are still to be finished. NoType
-  keeps the eight-second blocks of audio the live preview has already worked out. On battery on an
-  Apple M4, the final pass took 23% less time with 8 to 16 s left and 32% less with 16 to 24 s.
+  keeps the eight-second blocks of audio the live preview has already worked out. On an Apple M4, the
+  final pass took 14% (plugged in) to 23% (battery) less time with 8 to 16 s left, and 25% to 32% less
+  with 16 to 24 s.
   Shorter dictations, and dictation with the live transcript off, take as long as before. See ADR-022.
 - If you never chose a language, NoType starts in 中文优先 when Chinese is the Mac's first language, and
   in Auto otherwise. A language you chose is kept. See ADR-024.
