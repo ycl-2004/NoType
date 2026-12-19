@@ -37,7 +37,7 @@ xychart-beta
 | macOS Speech | 2026-09-04 起 | 可选 | 10.6 秒中文录音说完后只等 0.083 秒，但一次只认一种语言，中英混说会变成拼音（[ADR-004](../docs/decisions/004-two-engine-routing.md)） |
 | Qwen3-ASR 0.6B INT8 | 2026-09-09 至 11-26 | 已删除 | 超过约 30 秒会大量漏字。R2T2 由同系列更大的 1.7B 训练而来，取代了它（[ADR-008](../docs/decisions/008-qwen3-asr-replaces-whisper.md)、[ADR-012](../docs/decisions/012-r2t2-only-local-engine.md)） |
 | SenseVoice Small | 2026-09-09 至 11-26 | 已删除 | 只为对比加入，后来不再使用，没有留下准确率数据（[ADR-006](../docs/decisions/006-sensevoice-engine-and-model-storage.md)） |
-| Whisper large-v3-turbo | 至 2026-09-09 | 已删除 | 每次听写要解码三遍，静音时会编出「谢谢大家」，安装包约 1.4 GB（[ADR-008](../docs/decisions/008-qwen3-asr-replaces-whisper.md)） |
+| Whisper large-v3-turbo | 至 2026-09-09 | 已删除 | 12.43 秒的合成混说转写 0.83 秒、错字率 2.9%，只测过这一段，不能说明真实录音。实际听写要解码三遍，静音时会编出「谢谢大家」，安装包约 1.4 GB（[ADR-008](../docs/decisions/008-qwen3-asr-replaces-whisper.md)） |
 
 两代 Whisper 的速度、内存和体积对照在 [2026-08-16 的分析表](notype-model-analysis-20260816/NoType-Local-Model-Analysis-2026-08-16.xlsx)，只用了一段 12.43 秒的合成语音。
 
