@@ -144,7 +144,18 @@ open /Applications/NoType.app
 
 上表沒有使用熱詞。加入 14 個熱詞後，`中文优先` 是 9.66% 和 3.09%；`Auto` 則在 358 段混說中有 148 段[沒有輸出任何文字](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)。**如果你使用熱詞，或以中文為主，請選 `中文优先`。**
 
-同一台 Mac 上的 99 次日常聽寫，從停止到文字插入的等待中位數：5 秒以內的錄音約 0.7 秒，超過 15 秒的錄音為 1.2 至 1.7 秒。測試方法和其他模型的結果見[實測記錄](outputs/notype-asr-benchmark.md)與 [ADR-018](docs/decisions/018-r2t2-memory-and-previews.md)。
+同一台Mac上另以6個公開測試集各固定抽樣200段（關熱詞）覆測不同口音與語境。
+
+| 測試集 | 模式 | 錯誤率 | 單段解碼中位數 |
+| --- | --- | ---: | ---: |
+| [AISHELL-1](https://huggingface.co/datasets/AudioLLMs/aishell_1_zh_test)（大陸標準普通話，CER） | `中文优先` | 2.83%（非空2.15%） | 0.43秒 |
+| [Common Voice 19 zh-TW](https://huggingface.co/datasets/JacobLinCool/common_voice_19_0_zh-TW)（台灣華語，CER） | `中文优先` | 4.08% | 0.35秒 |
+| [WenetSpeech Meeting](https://huggingface.co/datasets/lmms-lab/WenetSpeech_temp)（多人會議與遠場雜訊，CER） | `中文优先` | 5.92% | 0.50秒 |
+| [LibriSpeech test-other](https://huggingface.co/datasets/AudioLLMs/librispeech_test_other)（口音與雜訊純英文，WER） | `English` | 3.68% | 0.55秒 |
+| [NTU ML2021](https://huggingface.co/datasets/ky552/ML2021_ASR_ST)（台灣華語＋英文技術詞混說，MER） | `中文优先` | 13.82%（不含數學公式7.41%） | 0.37秒 |
+| [SEAME dev_man](https://huggingface.co/datasets/AudioLLMs/seame_dev_man)（新馬華語高速混說，MER） | `中文优先` | 26.32% | 0.40秒 |
+
+同一台 Mac 上的 99 次日常聽寫，從停止到文字插入的等待中位數：5 秒以內的錄音約 0.7 秒，超過 15 秒的錄音為 1.2 至 1.7 秒。測試方法、細項拆解和其他模型的結果見[實測記錄](outputs/notype-asr-benchmark.md)與 [ADR-018](docs/decisions/018-r2t2-memory-and-previews.md)。
 
 ## 隱私
 

@@ -164,9 +164,20 @@ These are without hotwords. With 14 hotwords, `中文优先` reached 9.66% and 3
 but `Auto` [returned no text](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
 for 148 of the 358 mixed clips. **If you use hotwords or mostly speak Chinese, choose `中文优先`.**
 
+Additional public benchmarks on the same Mac (200 sampled clips per dataset, no hotwords):
+
+| Dataset | Mode | Error rate | Median decode |
+| --- | --- | ---: | ---: |
+| [AISHELL-1](https://huggingface.co/datasets/AudioLLMs/aishell_1_zh_test) (Mainland Mandarin, CER) | `中文优先` | 2.83% (2.15% non-empty) | 0.43 s |
+| [Common Voice 19 zh-TW](https://huggingface.co/datasets/JacobLinCool/common_voice_19_0_zh-TW) (Taiwanese Mandarin, CER) | `中文优先` | 4.08% | 0.35 s |
+| [WenetSpeech Meeting](https://huggingface.co/datasets/lmms-lab/WenetSpeech_temp) (multi-speaker Mandarin meetings, CER) | `中文优先` | 5.92% | 0.50 s |
+| [LibriSpeech test-other](https://huggingface.co/datasets/AudioLLMs/librispeech_test_other) (accented/noisy English, WER) | `English` | 3.68% | 0.55 s |
+| [NTU ML2021](https://huggingface.co/datasets/ky552/ML2021_ASR_ST) (Taiwanese Mandarin + English tech terms, MER) | `中文优先` | 13.82% (7.41% excl. math formulas) | 0.37 s |
+| [SEAME dev_man](https://huggingface.co/datasets/AudioLLMs/seame_dev_man) (Singapore/Malaysia fast code-switching, MER) | `中文优先` | 26.32% | 0.40 s |
+
 In 99 everyday dictations on the same Mac, the median wait from stop to inserted
 text was about 0.7 seconds for recordings up to 5 seconds and 1.2 to 1.7 seconds
-for recordings over 15 seconds. Methods and the other models tested are in the
+for recordings over 15 seconds. Methods, full breakdowns, and the other models tested are in the
 [benchmark](outputs/notype-asr-benchmark.md) and
 [ADR-018](docs/decisions/018-r2t2-memory-and-previews.md), both in Chinese.
 

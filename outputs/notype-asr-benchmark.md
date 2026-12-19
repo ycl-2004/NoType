@@ -43,7 +43,42 @@ xychart-beta
 
 ---
 
-以下离线对照中的 R2T2 中文优先加热词组使用 14 个热词。开发版的内存和实时回放数据见 [ADR-018](../docs/decisions/018-r2t2-memory-and-previews.md)。
+## R2T2多语种与多口音公开集实测
+
+2026-12-19 · Apple M4，16 GB · NoType 0.6.0（`40ee2eb`）· 6个公开测试集各固定抽样200段（共1,200段，91分40秒）· 关热词
+
+**现役R2T2在大陆普通话、台湾华语、远场会议噪声、台湾技术词混说和困难纯英文上都处在低错字率区间，只有新马高速混说（SEAME）明显吃力。**本轮用同一套现役`R2T2SegmentDecoder`（Q4_K_M主模型、Q8_0投影器、`llama.cpp b11102`、Metal贪心解码、不传热词）补齐此前仅测过2位香港说话人（ASCEND）与5段个人录音的覆盖盲区。
+
+### 六集总览
+
+中文与中英混说集运行`中文优先`（关热词），纯英文集运行`English`（关热词）。在语言标记清理后、口头语清理前按[复核口径](#复核口径)计分；错误率越低越好，括号内为替换、删除、插入合计次数。
+
+| 数据集与场景 | 语言模式 | 样本量与总时长 | 指标 | 错字/错词率（编辑/参考单位） | 空输出 | 解码中位数 | P90 | RTF |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| [AISHELL-1](https://huggingface.co/datasets/AudioLLMs/aishell_1_zh_test)（大陆标准普通话） | 中文优先 | 200段，16.7分 | CER | **2.83%**（82/2,900） | 1 | 0.430秒 | 0.640秒 | 0.091 |
+| [Common Voice 19.0 zh-TW](https://huggingface.co/datasets/JacobLinCool/common_voice_19_0_zh-TW)（台湾华语多说话人） | 中文优先 | 200段，12.6分 | CER | **4.08%**（67/1,642） | 0 | 0.350秒 | 0.476秒 | 0.097 |
+| [WenetSpeech test_meeting](https://huggingface.co/datasets/lmms-lab/WenetSpeech_temp)（大陆多人会议/远场） | 中文优先 | 200段，21.2分 | CER | **5.92%**（309/5,224） | 0 | 0.499秒 | 1.107秒 | 0.099 |
+| [LibriSpeech test-other](https://huggingface.co/datasets/AudioLLMs/librispeech_test_other)（口音与噪声纯英文） | English | 200段，20.9分 | WER | **3.68%**（124/3,372） | 0 | 0.553秒 | 1.261秒 | 0.109 |
+| [NTU ML2021](https://huggingface.co/datasets/ky552/ML2021_ASR_ST)（台湾华语+英文技术词混说） | 中文优先 | 200段，8.2分 | MER | **13.82%**（256/1,852） | 0 | 0.365秒 | 0.584秒 | 0.160 |
+| [SEAME dev_man](https://huggingface.co/datasets/AudioLLMs/seame_dev_man)（新马华语高速混说） | 中文优先 | 200段，12.1分 | MER | **26.32%**（673/2,557） | 2 | 0.396秒 | 0.919秒 | 0.137 |
+
+### 分场景拆解
+
+- **台湾华语与技术中英混说。**`Common Voice 19.0 zh-TW`的CER为4.08%（67/1,642），模型能直接输出繁体字，误差集中在本地地名与专词（如「中壢區普忠路」写作「中立區埔中路」、「資安」写作「治安」）。`NTU ML2021`的200段混说合计MER为13.82%（汉字CER 7.95%、英文WER 48.68%），但其中56段参考稿含数学公式与下标（如`vθ(st+1) = rt+1 + γrt+2`、`a2`、`3/4`），讲师口述「v of s t加一」「伽马」「a two」「四分之三」，这部分MER达29.81%（158/530）。剔除公式后，其余**144段纯技术词中英混说的MER为7.41%（98/1,322）**，其中汉字CER 4.44%（50/1,126）、英文WER 27.04%（53/196，含`rl`/`r l`、`softmax`/`soft max`等分词差异）。
+- **大陆普通话、会议噪声与困难纯英文。**`AISHELL-1`扣除1段空输出后，其余199段的CER为**2.15%**（62/2,880）。`WenetSpeech test_meeting`在远场多人会议下CER为5.92%，若忽略北方口语儿化音「儿」（如「点儿」「下班儿」「人流儿」），CER降至**4.94%**（254/5,137）；经`TranscriptPostProcessor`口头语清理后对照逐字稿计分为6.80%（因删除了参考稿保留的「嗯」「呃」「啊」）。`LibriSpeech test-other`在`English`模式下WER为3.68%（124/3,372），误差包含少量合写与缩写差异（`northeast`/`north east`、`stateroom`/`state room`、`I'm`/`I am`）。
+- **新马华语高速混说（SEAME）。**`seame_dev_man`全部200段MER为26.32%（混说子集121段为26.95%，汉字CER 27.45%，英文WER 41.92%），是本轮唯一明显薄弱的场景。除标注习惯差异（SEAME将语气词标为`[lah]`/`[mah]`/`[lor]`、缩写拆成`n. t. u.`/`t. v.`）外，去掉括注语气词口径的MER仍达28.81%（687/2,385），误差主体来自新马Singlish高速句内切换与本地词汇的跨语种误判（如将「然后回去hall six」听成「run how three horse」、「join choir」听成「enjoy quiet」）。
+- **低频空输出与中途截断。**1,000段`中文优先`（关热词）中出现3段空输出（0.3%，为`aishell1/01828`、`seame_dev_man/00933`、`seame_dev_man/01480`）与3例中途提前截断（`aishell1/00569`「也证明了北京举办大」、`aishell1/01741`「筹集各类保障。」、`cv_zh_tw/02171`「一切安頓|」）；200段`English`无空输出。核查波形确认上述样本均非静音（`aishell1/01828`长6.08秒、RMS 0.0577），详见[已知问题 #13](../docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)。
+
+### 抽样、环境与本机归档
+
+- 2026-12-19在Apple M4、16 GB上使用NoType `40ee2eb`的[分段解码器](../Sources/Typeless/Transcription/R2T2StreamSession.swift)与已安装R2T2模型（版本`a5b8b2d`，Q4_K_M + Q8_0投影器），单进程预热后连续跑完1,200段，总解码耗时603.41秒（总体RTF 0.110），`/usr/bin/time -l`记录进程最大常驻内存（maximum resident set size）为1.72 GiB。
+- 6个公开集均统一转码为16 kHz单声道16位PCM WAV，按固定随机种子`42`各抽样200段（跳过不足0.30秒的片段，实际均无触发）。`ML2021`从`dev`的2,997段中先筛出1,509段同时含汉字与英文字母的混说片段再抽样；`SEAME`先剔除26段含`<unk>`的片段与纯非语音标签`(ppl)`/`(ppb)`/`(ppo)`，再从余下2,571段抽样。
+- 固定数据集版本依次为`ky552/ML2021_ASR_ST`（`dev`，`1e121cc`）、`AudioLLMs/seame_dev_man`（`test`，`4a510d3`）、`JacobLinCool/common_voice_19_0_zh-TW`（`test`，`0a1a9ed`）、`AudioLLMs/aishell_1_zh_test`（`test`，`e73dc7f`）、`lmms-lab/WenetSpeech_temp`（`test_meeting`，`8a5eb64`）、`AudioLLMs/librispeech_test_other`（`test`，`4417cb8`）。
+- 逐段参考稿、解码输出、汇总统计、数据集版本与计分脚本归档于本机`~/Documents/NoType/r2t2-multiset-20261219-results.zip`（含`manifest.json`与各文件SHA-256，不含音频与模型，不进仓库）。下载的原始Parquet与临时WAV测完已清。
+
+---
+
+以下2026-12-12至12-13的模型对照中，对照组R2T2（中文优先加热词）使用14个热词。开发版的内存和实时回放数据见[ADR-018](../docs/decisions/018-r2t2-memory-and-previews.md)。
 
 ## Fun-ASR-Nano-2512 与 GLM-ASR-Nano-2512 对照
 

@@ -132,6 +132,14 @@ Auto returned no text on 173 of 441 ASCEND clips with 14 hotwords and 4 of 441 w
 an empty list. Both 中文优先 settings returned text for all 441 clips. All four settings
 returned text for the five personal recordings.
 
+In the broader 2026-12-19 [six-dataset check](../outputs/notype-asr-benchmark.md#r2t2多语种与多口音公开集实测)
+(1,200 clips, no hotwords), `中文优先` also returned empty transcripts on 3 of 1,000 clips
+(`0.3%`, including 6.08 s normal-volume `aishell1/01828`, RMS 0.0577, plus two short SEAME
+clips) and stopped mid-sentence on 3 clips (`aishell1/00569`, `aishell1/01741`,
+`cv_zh_tw/02171`). `English` returned text for all 200 `LibriSpeech test-other` clips.
+Premature end-of-generation is therefore not strictly confined to `Auto`, though it remains
+rare in `中文优先`.
+
 Both independent replays reproduced all 177 empty results. In the instrumented replay,
 the [decoder](../Sources/Typeless/Transcription/R2T2TranscriptionEngine.swift)
 selected the end token `<|im_end|>` (151645) on its first step, before text cleanup.
