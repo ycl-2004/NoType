@@ -19,15 +19,6 @@ struct TranscriptionEngineTests {
     }
 
     @Test
-    func audioEnergyVADDetectsSpeechFrames() {
-        let vad = AudioEnergyVAD()
-        let silence = [Float](repeating: 0, count: vad.frameLengthSamples)
-        let speech = [Float](repeating: 0.1, count: vad.frameLengthSamples)
-
-        #expect(vad.voiceActivity(in: silence + speech) == [false, true])
-    }
-
-    @Test
     func transcriptPostProcessorRemovesStandaloneFillers() {
         let cleaned = TranscriptPostProcessor.clean(
             "嗯 我想在 Slack 发一个 message 给 Amy you know",

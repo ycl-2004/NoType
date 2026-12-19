@@ -27,31 +27,32 @@ struct AppStateTests {
         #expect(appState.statusText == "Recording…")
     }
 
-    @Test
-    func defaultsRecognitionLanguageToMixed() {
-        let defaults = UserDefaults(suiteName: #function)!
-        defaults.removePersistentDomain(forName: #function)
-        defer {
-            defaults.removePersistentDomain(forName: #function)
-        }
+    @Test(arguments: [
+        (["zh-Hans-CN", "en-US"], DictationRecognitionLanguage.chinese),
+        (["zh-Hant-TW"], .chinese),
+        (["en-US", "zh-Hans-CN"], .mixed),
+        (["ja-JP"], .mixed),
+        ([], .mixed),
+    ])
+    func theFirstLanguageModeFollowsTheMac(preferred: [String], expected: DictationRecognitionLanguage) {
+        let name = "AppStateTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
 
-        let appState = AppState(userDefaults: defaults)
-
-        #expect(appState.selectedRecognitionLanguage == DictationRecognitionLanguage.mixed)
-        #expect(appState.selectedRecognitionLanguage.menuTitle == "Auto (中英混说)")
+        #expect(AppState(userDefaults: defaults, preferredLanguages: preferred).selectedRecognitionLanguage == expected)
     }
 
     @Test
     func loadsSavedRecognitionLanguageFromUserDefaults() {
         let defaults = UserDefaults(suiteName: #function)!
-        defaults.set(DictationRecognitionLanguage.chinese.rawValue, forKey: "recognitionLanguage")
+        defaults.set(DictationRecognitionLanguage.mixed.rawValue, forKey: "recognitionLanguage")
         defer {
             defaults.removePersistentDomain(forName: #function)
         }
 
-        let appState = AppState(userDefaults: defaults)
+        let appState = AppState(userDefaults: defaults, preferredLanguages: ["zh-Hans-CN"])
 
-        #expect(appState.selectedRecognitionLanguage == DictationRecognitionLanguage.chinese)
+        #expect(appState.selectedRecognitionLanguage == DictationRecognitionLanguage.mixed)
     }
 
     @Test

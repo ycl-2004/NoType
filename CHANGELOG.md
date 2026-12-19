@@ -4,6 +4,34 @@ All notable user-facing changes to NoType are recorded here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A dictation could end with a stray `|` and without its last word, most often a short one ending in
+  an English word. `|` is how the speech model asks for more audio. NoType now decodes such a
+  recording once more with a short silence after it, which usually brings the word back, and never
+  shows or inserts the `|`. See ADR-021.
+- `Auto` could finish without any text, mostly with hotwords. NoType now transcribes such a recording
+  again as 中文优先. On 150 mixed test clips this filled all 62 empty results, and silence and noise
+  still produced no text. See ADR-023.
+- "谢谢", "Thank you" and similar words at the end of a dictation are no longer removed.
+- A dictation that starts with a filler no longer starts with its comma: "嗯，好的" gave "，好的".
+  "嗯。" on its own is kept.
+- With macOS Speech, pressing Esc while transcribing could leave NoType ignoring its shortcut until it
+  was restarted. It now cancels at once.
+- The debug log no longer contains what you said when you use macOS Speech, only its length.
+- macOS Speech prepared the Mac's own language at launch instead of the one selected in NoType.
+
+### Changed
+
+- The wait after stop is shorter when more than eight seconds of speech are still to be finished. NoType
+  keeps the eight-second blocks of audio the live preview has already worked out. On battery on an
+  Apple M4, the final pass took 23% less time with 8 to 16 s left and 32% less with 16 to 24 s.
+  Shorter dictations, and dictation with the live transcript off, take as long as before. See ADR-022.
+- If you never chose a language, NoType starts in 中文优先 when Chinese is the Mac's first language, and
+  in Auto otherwise. A language you chose is kept. See ADR-024.
+- Choosing another engine, or a language that needs one, loads it right away instead of on the next
+  dictation.
+
 ## [0.6.0] - 2026-12-19
 
 Release: [v0.6.0](https://github.com/ycl-2004/NoType/releases/tag/v0.6.0)

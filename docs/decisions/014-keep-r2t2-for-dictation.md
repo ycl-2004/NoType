@@ -4,7 +4,7 @@
 
 ## 决定
 
-NoType 继续以 R2T2 为唯一本地引擎。本机使用 Q4_K_M 主模型、Q8_0 投影器、中文优先和简体。保留 Cohere Transcribe 2 完整版的测试记录，不保留模型和测试环境。新安装的默认识别模式仍为 Auto。
+NoType 继续以 R2T2 为唯一本地引擎。本机使用 Q4_K_M 主模型、Q8_0 投影器、中文优先和简体。保留 Cohere Transcribe 2 完整版的测试记录，不保留模型和测试环境。没选过语言的安装，从哪个模式开始看 Mac 的首选语言（[ADR-024](024-first-language-follows-the-mac.md)）。
 
 ## 依据
 

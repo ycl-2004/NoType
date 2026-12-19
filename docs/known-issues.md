@@ -7,61 +7,6 @@ Resolved items appear at the end.
 
 ## Open: transcription quality
 
-### 2. Quiet speech can be mistaken for a pause
-
-Live R2T2 dictation keeps the captured tail. Only the non-streaming clip path runs
-`TrailingSilenceTrimmer` to remove at least 1.0 s of silence while keeping 0.5 s of padding
-after the last detected speech. In a 34.3 s clip ending in 6 s of silence, trimming removed
-5.50 s without changing the transcript.
-
-Three deliberate limits remain:
-
-- **Only the tail.** Trimming the head or the middle risks clipping real speech, and "I spoke and
-  nothing happened" is a worse failure than a stray closing phrase.
-- **A clip the detector cannot hear is passed through untouched**, not discarded. Quiet speech
-  still reaches the model; genuine silence is already handled by the empty-transcript path.
-- **The 0.02 energy threshold carried over from WhisperKit's `EnergyVAD` default and is above
-  ordinary speech on the built-in microphone.** On 2026-12-14, on a MacBook Pro microphone at input
-  volume 30, 3 of 11 dictations (2–6s, 18–52 characters each) had no frame over it. A detector
-  that hears only the loudest frames takes the quiet speech after them for silence, so the trimmer
-  can cut real speech from a clip that has at least 1s of it after its last loud frame. That has
-  not been observed on the non-streaming path; it follows from the rule. Whether the threshold
-  treats a noisy room as speech is not measured either. If a user reports a clipped final word
-  on this path, this threshold is the first thing to check. Streamed dictation does not trim; there
-  the recording itself has to run to the end of the word
-  ([ADR-016](decisions/016-keep-recording-after-stop.md)).
-
-**Still uncovered.** Nothing skips transcription outright for a clip with no speech-level audio
-anywhere; such a clip is still decoded, and the sign-off hallucination is caught downstream by
-post-processing rather than prevented.
-
-**Only the trimmer uses the fixed threshold.** Split points in recordings over 24 s
-([ADR-020](decisions/020-cut-long-recordings-at-pauses.md)), the end of the last word
-([ADR-016](decisions/016-keep-recording-after-stop.md)) and the optional
-[shadow comparison](decisions/015-decode-at-pauses.md) all use `RoomNoiseGate`, which reads the
-recording's own noise floor. Standard dictation keeps the captured tail. The shadow never replaces
-the delivered text.
-
-### 4. A transcript consisting only of a hallucination is still inserted
-
-`removeTrailingHallucinatedClosers(from:)` intentionally refuses to strip a closer when nothing
-would remain (`guard prefix.isEmpty == false`). Observed on 2026-08-15:
-
-```
-selected best transcript from 1 attempts using forcedChinese; raw="谢谢大家"
-```
-
-Deleting it would produce an empty transcript. That path is now safe — an empty transcript no
-longer touches the clipboard — so the guard could be revisited, but the interaction between the two
-behaviours needs to be thought through rather than flipped.
-
-**The same rule also removes a thank-you that was said.** It looks only at the text, so a dictation
-of "好的，谢谢。" is inserted as "好的". On 2026-12-17 a 1.3s dictation into WeChat decoded to 6
-characters and 2 were inserted; that fits this rule, but the log holds no text to confirm it.
-
-**Direction.** Treat a transcript that is *entirely* a known hallucination as "no speech detected"
-and report it as such, instead of inserting the phrase.
-
 ### 5. Names and technical terms are still misheard
 
 R2T2 reads a user hotword list at the start of each dictation
@@ -97,6 +42,18 @@ Reference texts, kept so the same recordings can judge a vocabulary change:
 The recordings are the maintainer's voice, so they are kept out of the repository, in
 `~/Documents/NoType/benchmark-recordings/` on the development Mac.
 
+**Terms seen in real dictations (2026-12-19).** In three long spoken answers about retrieval systems
+(2,842 characters), with none of these terms in the hotword list, 父文档 came out as 副文档 (6 times),
+RRF as `rf` (4), BM25 as `bmr五` or `bmr` (3), 长上下文 as 长下文 or 长下上文 (3), 递归 as 底规 and dense as
+`stance`. The intended words are inferred from context; no audio was kept. `LLM` is in the list and
+was still written `llm` once. The next step is to add the terms as hotwords and see which remain.
+
+**Adding them helps (measured 2026-12-20).** Ten such terms, spoken in 30 sentences by three macOS
+voices, came out as listed 40 times out of 60 with the terms added and 21 without. None was inserted
+into 24 sentences that lacked them, and 150 mixed public clips kept the same error rate (214 and 216
+errors of 2,149). RAG, BM25 and RRF stayed wrong, but these voices do not pronounce them clearly, so
+only real speech can judge those three.
+
 **Deferred.** Revisit text replacement only after 3–5 terms repeatedly fail in the same way
 despite hotwords. Avoid replacing ordinary words such as `get`, `parse` or 全文. Check any
 change against all five recordings.
@@ -123,9 +80,16 @@ quality. Cleanup is not being pursued until a Chinese-capable option is cheap in
 
 ### 13. R2T2 can return an empty transcript in Auto
 
-**Deferred as of 2026-12-12.** Everyday dictation remains acceptable to the maintainer.
-Keep the current settings and behaviour. The offline results below measure two ASCEND
-speakers and do not establish how often this happens during live dictation.
+**Handled for Auto.** When Auto returns nothing, the same audio is decoded again as 中文优先
+([ADR-023](decisions/023-retry-auto-as-chinese-first.md)). On 150 mixed clips that left none of the 62
+empty results, and 140 clips of silence and noise still returned nothing. The measurements below are
+of the model itself, without the retry.
+
+**Still open.** 中文优先 is rarely empty too, or stops mid-sentence, and trying again does not help. Five
+public clips where it happened were decoded seven ways on 2026-12-20: with and without hotwords, as
+Auto, as English, and with 0.5 s of silence before or after. No way gave the missing words of the
+three longer ones; `aishell1/01828` stayed empty in every Chinese setting. In the maintainer's log of 2026-12-17 to 12-19, 5 of about 475
+dictations in 中文优先 were empty, and none of the five had speech-level audio.
 
 In the [NoType 0.5.0 benchmark](../outputs/notype-asr-benchmark.md#整段返回空文本),
 Auto returned no text on 173 of 441 ASCEND clips with 14 hotwords and 4 of 441 with
@@ -135,19 +99,34 @@ returned text for the five personal recordings.
 In the broader 2026-12-19 [six-dataset check](../outputs/notype-asr-benchmark.md#r2t2多语种与多口音公开集实测)
 (1,200 clips, no hotwords), `中文优先` also returned empty transcripts on 3 of 1,000 clips
 (`0.3%`, including 6.08 s normal-volume `aishell1/01828`, RMS 0.0577, plus two short SEAME
-clips) and stopped mid-sentence on 3 clips (`aishell1/00569`, `aishell1/01741`,
-`cv_zh_tw/02171`). `English` returned text for all 200 `LibriSpeech test-other` clips.
+clips) and stopped mid-sentence on `aishell1/00569` and `aishell1/01741`. A further 14 clips ended
+with the model's `|` wait marker, which [ADR-021](decisions/021-finish-the-word-the-model-waits-for.md)
+handles. `English` returned text for all 200 `LibriSpeech test-other` clips.
 Premature end-of-generation is therefore not strictly confined to `Auto`, though it remains
 rare in `中文优先`.
 
 Both independent replays reproduced all 177 empty results. In the instrumented replay,
 the [decoder](../Sources/Typeless/Transcription/R2T2TranscriptionEngine.swift)
 selected the end token `<|im_end|>` (151645) on its first step, before text cleanup.
-Why generation stops immediately remains unknown. When the final transcript is empty,
-NoType reports “Nothing to insert” and leaves the clipboard untouched.
+In a 2026-12-19 [same-pipeline comparison](../outputs/notype-asr-benchmark.md#qwen3-asr-17b与tea-asr-11同管线对照)
+using the identical `llama.cpp` runtime and `Auto` + 14-hotword prompt, base `Qwen3-ASR-1.7B`
+returned 0/150 empty results (transcribing both `00208` and `00249`, plus `cv_zh_tw/02171`
+without truncation) while R2T2 returned 64/150 empty. This isolates the premature `<|im_end|>`
+behaviour to R2T2's streaming post-training rather than `llama.cpp` or the base model (base
+`Qwen3-ASR-1.7B` was rejected for hotword-list echoing on quiet segments, greedy repetition
+loops). When the final transcript is empty, NoType reports “Nothing to
+insert” and leaves the clipboard untouched.
 
 For reproduction, use ASCEND test revision `737e980`. Clip `00208` returned no text only
 in Auto with the list, and `00249` returned no text in Auto with or without the list.
+
+### 14. 中文优先 can translate all-English speech
+
+中文优先 tells the model the speech is Chinese. English words inside a Chinese sentence are kept, but a
+whole English sentence may come out in Chinese: 30 of 88 LibriSpeech clips without hotwords, 10 of 88
+with 22. `English` and `Auto` never did. Use one of them for speech that is all English. The mode a new
+installation starts in depends on the Mac's language for this reason
+([ADR-024](decisions/024-first-language-follows-the-mac.md)).
 
 ---
 
@@ -160,44 +139,9 @@ in Auto with the list, and `00249` returned no text in Auto with or without the 
 - In-progress feedback is available through the optional bottom-center voice overlay, with
   a waveform driven by microphone levels, processing status, and configurable result duration.
   R2T2 can also show its newest in-progress text there, but there is no elapsed-time display.
-- A session can be abandoned with Esc while recording or transcribing. R2T2 stops at its next
-  cancellation check. Whether macOS Speech stops early has not been checked; if it finishes its
-  decode, the result is discarded, and the next dictation can start once that decode returns.
 
 **Direction.** History is an independent feature rather than a defect. R2T2 deliberately keeps live
 text out of the focused field; all engines still finalize through the same output pipeline.
-
----
-
-### 11. The local model is not prewarmed when it is only reached through `Auto`
-
-`RoutingTranscriptionEngine.prewarm()` warms the engine the *current* settings resolve to. With
-`Engine: macOS Speech` and a single-language recognition mode selected at launch, that is the Apple
-engine — but `Auto (中英混说)` overrides the preference and always routes to R2T2, so switching
-to `Auto` after launch meets a cold model.
-
-Observed on 2026-09-08 with exactly that configuration, on the Whisper engine this issue was first
-found against:
-
-```
-02:26:24 Routing.prewarm: preparing macOS on-device speech
-02:30:25 Routing: Auto mixed ... resolved to bundled Whisper model
-02:30:25 WhisperKit: loading validated local model ...
-02:30:27 WhisperKit: pipeline loaded successfully
-```
-
-Two seconds there, paid once per launch, by a user whose preference says they want the fast engine.
-The lazy load is deliberate — the comment on `prewarm()` says a user who stays on macOS Speech
-should never pay for a large local model — but it did not anticipate "prefers macOS Speech *and*
-uses Auto", which is a normal combination rather than an edge case.
-
-**Not yet measured under R2T2.** The cold path is a model load of unmeasured length, or a roughly
-1.5 GB download if the model is not installed. What that costs on the first `Auto` dictation needs
-measuring on the device before this is prioritised.
-
-**Direction.** Warm the local model in the background as well whenever it is reachable from `Auto`,
-accepting a second model resident in memory. Alternatively warm it lazily on the first switch to
-`Auto` rather than on the first dictation after it.
 
 ---
 
@@ -209,8 +153,27 @@ mid-sentence and each produced a full stop plus a stray space. `TranscriptSegmen
 closing `。` at a cut into `，` and removes the space; a real sentence end at a cut becomes a comma.
 Cuts fall in pauses ([ADR-020](decisions/020-cut-long-recordings-at-pauses.md)), so some of them are
 real sentence ends, but most are still commas: of 28 cuts the model closed with `。` in
-that measurement, 17 were commas in the reference text. The 24s limit was measured on Qwen3-ASR 0.6B
-(ADR-008) and has not been measured on R2T2; a longer limit would mean fewer cuts.
+that measurement, 17 were commas in the reference text.
+
+**Restoring them is not worth it (checked 2026-12-19).** 64 long recordings were joined from natural
+conversation, and the 10 s on each side of every cut were decoded again in one piece. Of 72 cuts the
+model had closed with `。`, it wrote a sentence end in 30 once it could hear both sides, a comma in
+36 and nothing in 6. Getting those 30 back would take a further decode at every cut and add 30
+sentence ends to the 156 the 64 texts already have. Long dictations read as one sentence mainly
+because the model writes commas inside its segments when the speech itself runs on.
+
+**A different limit is not the fix (measured 2026-12-20).** The same 64 recordings, 63 minutes of natural
+conversation, decoded in 中文优先 with each limit:
+
+| Limit | Segments | Error rate | `。` written | Left to decode at stop, mean |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 s | 316 | 10.15% | 80 | 9.4 s |
+| **24 s (in use)** | 216 | 9.62% | 116 | 14.3 s |
+| 32 s | 166 | 9.50% | 122 | 18.1 s |
+| 40 s | 134 | 9.58% | 137 | 24.3 s |
+
+16 s is worse (95% interval +0.12 to +0.98 points). 32 s and 40 s cannot be told from 24 s, and leave
+more to decode after stop.
 
 ---
 
@@ -225,6 +188,31 @@ capture without inserting text. See [ADR-011](decisions/011-r2t2-resource-and-re
 
 ---
 
+### Resolved on 2026-12-19: a trailing `|`, a lost thank-you and a leading comma
+
+R2T2 ends with `|` when it wants more audio. NoType inserted that character and lost the word the
+model was holding back. The cleanup inherited from the Whisper engine also removed a 谢谢 that had
+been said. See [ADR-021](decisions/021-finish-the-word-the-model-waits-for.md).
+
+Dropping a filler at the start of a dictation left its comma: "嗯，好的" was inserted as "，好的", in 24
+of 783 benchmark decodes. The comma now goes with the filler, and a filler on its own is kept.
+
+### Resolved on 2026-12-20: quiet tails, cold engines and cancelling macOS Speech
+
+- **Quiet speech at the end could be taken for silence (2).** One path trimmed silent tails by a fixed
+  level that ordinary speech on the built-in microphone can stay under. Dictation had not used it since
+  it began to stream. The trimming is removed, so no path drops recorded audio.
+- **Switching to another engine met a cold model (11).** The engine and language the settings need are
+  now loaded 1.5 s after they change, not on the next dictation. On the development Mac R2T2 loads in
+  1 to 3 s once downloaded. macOS Speech is also prepared for the selected language; it used to be
+  prepared for the Mac's own.
+- **Esc during a macOS Speech transcription could hang.** The recognizer never returned after being
+  cancelled, and NoType ignored its shortcut until it was restarted. Cancelled at 21 moments of a
+  10-second recognition, twice, it now returns within 0.7 s each time.
+- **The debug log held macOS Speech transcripts.** It now records only their lengths, as for R2T2.
+
+---
+
 ## Resolved in the same review
 
 Listed only so the open items above are not read as the complete picture.
@@ -235,7 +223,6 @@ Listed only so the open items above are not read as the complete picture.
 | Model loaded lazily on first dictation (~2s stall) | Loaded in the background at launch, with in-flight de-duplication |
 | Recorded WAV files were never deleted | R2T2 streams in memory. macOS Speech WAVs are deleted after use and orphans cleared at launch. |
 | `like` / `you know` / `i mean` removed unconditionally | Removed only with a pause on both sides, or trailing for the latter two |
-| Subtitle sign-off hallucinations survived filtering | Leading-separator requirement dropped and phrase variants covered |
 | An empty transcript overwrote the clipboard | Empty transcripts end the session without touching the clipboard |
 | Mistriggers and forgotten sessions | Clips under 0.3s skip transcription; recording stops itself after 5 minutes |
 

@@ -105,7 +105,7 @@ other than Chinese and English.
 
 **Recognition**
 
-- **Language:** `Auto (中英混说)`, `English`, or `中文优先` (Chinese first, with some English words).
+- **Language:** `中文优先` (Chinese with some English words), `Auto (中英混说)`, or `English`. NoType starts in `中文优先` if Chinese is your Mac's first language, and in `Auto` otherwise.
 - **Chinese Script:** `As Recognized`, `简体`, or `繁體`.
 - **Hotwords…** opens a text file with one name or term per line, so R2T2 can spell them your way. The list is limited to about 1,000 characters and applies to the next dictation.
 - Filler words and repeated punctuation are cleaned up with fixed rules. No language model rewrites what you said.
@@ -161,8 +161,8 @@ Error rates for R2T2, measured offline on an Apple M4 with 16 GB. Lower is bette
 | Passages read aloud by the maintainer: 5 clips (errors per character) | 3.61% | 4.90% |
 
 These are without hotwords. With 14 hotwords, `中文优先` reached 9.66% and 3.09%,
-but `Auto` [returned no text](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
-for 148 of the 358 mixed clips. **If you use hotwords or mostly speak Chinese, choose `中文优先`.**
+but the model on `Auto` [wrote nothing](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)
+for 148 of the 358 mixed clips; NoType then transcribes the recording again as `中文优先`. **Choose `中文优先` if you mostly speak Chinese.** For speech that is all English, choose `English` or `Auto`: `中文优先` [may translate it](docs/known-issues.md#14-中文优先-can-translate-all-english-speech).
 
 Additional public benchmarks on the same Mac (200 sampled clips per dataset, no hotwords):
 
@@ -186,7 +186,7 @@ for recordings over 15 seconds. Methods, full breakdowns, and the other models t
 - Audio is transcribed on your Mac by llama.cpp with Metal, or by the recognizer built into macOS. It is never uploaded.
 - NoType has no account, analytics, or telemetry. It connects to Hugging Face to download R2T2. With macOS Speech, macOS may download a language model from Apple.
 - R2T2 keeps audio in memory. macOS Speech uses a temporary WAV file, deleted after each attempt.
-- A debug log stays on your Mac for up to five days, capped at 2 MiB. It records timings, text lengths, and which app you dictated into. With macOS Speech it also contains the transcript, so read it before sharing.
+- A debug log stays on your Mac for up to five days, capped at 2 MiB. It records timings, text lengths, and which app you dictated into. It does not contain what you said.
 - `Insert + Copy`, `Copy Only`, and pasting write to the clipboard, where a clipboard manager may keep a copy.
 
 | Permission | Why it is needed |
@@ -215,9 +215,9 @@ because ad-hoc signatures change with every build.
 <details>
 <summary>Can NoType transcribe Chinese and English in the same sentence?</summary>
 
-Yes. This is what it is built for. `Auto (中英混说)` detects the language as you
-speak. `中文优先` suits Chinese sentences with English terms and made fewer errors
-in the [tests above](#accuracy-and-speed).
+Yes. This is what it is built for. `中文优先` suits Chinese sentences
+with English terms and made fewer errors in the [tests above](#accuracy-and-speed).
+`Auto (中英混说)` detects the language as you speak.
 
 </details>
 
@@ -344,10 +344,8 @@ notes in `docs/releases/`.
 ## Known limitations
 
 - Recognition covers Chinese and English only.
-- `Auto` can [return no text](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto), mostly with hotwords. Use `中文优先` if that happens.
 - [Names and technical terms](docs/known-issues.md#5-names-and-technical-terms-are-still-misheard) can be misheard even with hotwords. R2T2 writes `NoType` itself as `no type`.
 - Recordings over 24 seconds are transcribed in segments split at pauses. Punctuation at a split is approximate.
-- A short sign-off at the very end, such as `谢谢`, [can be removed](docs/known-issues.md#4-a-transcript-consisting-only-of-a-hallucination-is-still-inserted) even when you said it. The cleanup that drops phrases the model invents cannot tell the difference.
 - Hotwords apply to R2T2 only.
 - The app is not notarized and has no automatic updater.
 

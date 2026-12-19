@@ -30,8 +30,8 @@ so it can take all three roles. SenseVoice was only ever a comparison engine.
 - Saved preferences `qwen3ASR`, `senseVoice` and `bundledWhisper` load as R2T2. Model folders the
   removed engines downloaded under `~/Documents/huggingface/models/k2-fsa/` are left in place;
   the menu does not offer to delete them.
-- Keep `AudioChunker`'s 24-second limit, which was measured on Qwen3-ASR 0.6B and has not been
-  measured on R2T2.
+- Keep `AudioChunker`'s 24-second limit. On R2T2, 16 s makes more errors and 32 s and 40 s make no
+  fewer ([known issue 12](../known-issues.md#12-segment-cuts-cost-some-punctuation)).
 
 ## Consequences
 

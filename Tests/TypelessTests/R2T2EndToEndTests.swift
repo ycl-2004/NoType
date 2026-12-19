@@ -12,9 +12,9 @@ struct R2T2EndToEndTests {
         let defaults = UserDefaults(suiteName: "R2T2E2E-\(UUID().uuidString)")!
         let state = AppState(userDefaults: defaults)
         let engine = R2T2TranscriptionEngine(appState: state)
-        await engine.prewarm()
+        await engine.prewarm(language: .english, chineseScriptPreference: .followModel)
         let clip = RecordedAudioClip(fileURL: URL(fileURLWithPath: path))
-        let samples = try AudioSamplesLoader.loadSamplesTrimmingTrailingSilence(for: clip)
+        let samples = try AudioSamplesLoader.loadSamples(for: clip)
         #expect(samples.count > 10 * R2T2Paths.sampleRate)
         let started = Date()
         let short = try await engine.transcribe(clip, language: .english, chineseScriptPreference: .followModel)

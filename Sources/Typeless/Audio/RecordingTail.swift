@@ -23,7 +23,7 @@ final class RecordingTail: @unchecked Sendable {
 
     func hear(_ samples: [Float]) {
         lock.withLock {
-            let length = meter.vad.frameLengthSamples
+            let length = meter.frames.frameLengthSamples
             sampleCount += samples.count
             if samples.count >= length {
                 newest = samples.count == length ? samples : Array(samples.suffix(length))
@@ -46,7 +46,7 @@ final class RecordingTail: @unchecked Sendable {
     var isOver: Bool {
         lock.withLock {
             guard let sampleCountAtStop, sampleCount > sampleCountAtStop else { return false }
-            let level = meter.vad.level(of: newest[...])
+            let level = meter.frames.level(of: newest[...])
             return !gate.isSpeech(RoomNoiseGate.decibelsBelowFullScale(level))
         }
     }

@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             existingOnChange?()
             self?.refreshShortcutRegistration()
             self?.refreshEscapeInterception()
+            self?.coordinator.prepareIfSettingsChanged()
         }
         refreshShortcutRegistration()
         NSApp.setActivationPolicy(.accessory)

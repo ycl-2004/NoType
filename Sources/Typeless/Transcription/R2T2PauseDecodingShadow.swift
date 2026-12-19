@@ -54,7 +54,7 @@ enum R2T2PauseDecodingShadow {
         )
         // A decode in flight belongs to the session, not to this task, so it is told separately.
         return try await withTaskCancellationHandler {
-            let frame = AudioEnergyVAD().frameLengthSamples
+            let frame = AudioFrameLevels().frameLengthSamples
             for start in stride(from: 0, to: recording.count, by: frame) {
                 try Task.checkCancellation()
                 await session.append(Array(recording[start..<min(start + frame, recording.count)]))

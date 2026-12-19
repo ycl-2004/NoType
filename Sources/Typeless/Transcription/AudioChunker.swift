@@ -2,24 +2,12 @@ import Foundation
 
 /// Splits a long recording into segments an utterance-level recognizer can actually decode.
 ///
-/// The limit comes from Qwen3-ASR 0.6B, the smaller model of the family R2T2 is trained from, which
-/// is reliable up to roughly 30s and fails badly past it. R2T2 has not been measured separately.
-/// Measured on 2026-09-09 against the model's own sample files, at every `max_total_len` from 512
-/// to 4096:
-///
-/// | Audio | Expected | Best observed |
-/// | --- | --- | --- |
-/// | 31s | 179 chars | 160 chars, correct |
-/// | 63s | 628 chars | 220 chars — 65% missing |
-/// | 191s | 2672 chars | 83 chars, or the single token `language` |
-///
-/// Raising `max_total_len` did not fix it and introduced a second failure: a 124s clip at 4096
-/// ran away to 6693 characters over 428 seconds. Splitting is the fix — every segment stays inside
-/// the range where the model is known to be correct, and short recordings keep the single-decode
-/// path that measured fastest.
+/// Measured on R2T2 on 2026-12-20 with 63 minutes of natural conversation: a 16 s limit makes more
+/// errors (10.15% against 9.62%), and 32 s and 40 s make no fewer, while they leave more audio to
+/// decode after stop (known issue 12). The smaller model of the same family failed badly on
+/// recordings much longer than that: at 63 s it lost 65% of the text (ADR-008).
 enum AudioChunker {
-    /// Recordings at or under this are decoded whole. 31s was verified correct; the margin below it
-    /// is deliberate, because a densely spoken clip produces more tokens than the measured samples.
+    /// Recordings at or under this are decoded whole.
     static let singleDecodeLimit: TimeInterval = 24
 
     /// The longest segment handed to the recognizer once splitting starts.

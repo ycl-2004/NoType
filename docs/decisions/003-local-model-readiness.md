@@ -38,6 +38,10 @@ shows the state, plain-language first-launch guidance, and a retry action after
 failure. The top-level menu says so in its status line only while the model is
 preparing or has failed.
 
+The same preparation runs again 1.5 seconds after the settings come to need another engine, or
+another macOS Speech language, so the next dictation does not wait for it. The delay lets the
+language shortcut pass through a mode without loading anything for it.
+
 Do not show a percentage. “Preparing” is an honest indeterminate state until
 WhisperKit returns a loaded pipeline.
 

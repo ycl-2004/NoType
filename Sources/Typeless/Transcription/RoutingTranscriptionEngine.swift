@@ -57,15 +57,13 @@ final class RoutingTranscriptionEngine: StreamingTranscriptionEngine, LocalModel
         )
     }
 
-    /// Warms only the engine the current settings would actually use. Warming both would load the
-    /// local model for users who never reach it.
-    func prewarm() async {
+    /// Warms only the engine these settings would actually use. Warming both would load the local
+    /// model for users who never reach it.
+    func prewarm(language: DictationRecognitionLanguage, chineseScriptPreference: ChineseScriptPreference) async {
         guard activeStreamingEngine == nil else { return }
-        let choice = appState.selectedTranscriptionEngine.resolvedEngine(
-            for: appState.selectedRecognitionLanguage
-        )
+        let choice = appState.selectedTranscriptionEngine.resolvedEngine(for: language)
         AppLogger.log("Routing.prewarm: preparing \(choice.statusDescription)")
-        await engine(for: choice).prewarm()
+        await engine(for: choice).prewarm(language: language, chineseScriptPreference: chineseScriptPreference)
     }
 
     func releaseResources() {
@@ -138,12 +136,14 @@ final class RoutingTranscriptionEngine: StreamingTranscriptionEngine, LocalModel
         }
     }
 
-    /// An engine that loads a model reports its own preparation lifecycle, and whichever ran most
-    /// recently is the one the Diagnostics menu should be describing.
+    /// An engine that loads a model reports its own preparation lifecycle. The menu describes the
+    /// engine in use, so one that was replaced while it was still loading is no longer listened to.
     private func bindReadiness(of engine: TranscriptionEngine) {
         guard let reporter = engine as? LocalModelReadinessReporting else { return }
-        reporter.onModelReadinessChange = { [weak self] readiness in
-            self?.onModelReadinessChange?(readiness)
+        reporter.onModelReadinessChange = { [weak self, weak reporter] readiness in
+            guard let self, let reporter,
+                  reporter === self.appleEngine as AnyObject? || reporter === self.r2t2Engine as AnyObject? else { return }
+            self.onModelReadinessChange?(readiness)
         }
     }
 }

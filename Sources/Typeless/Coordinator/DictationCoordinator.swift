@@ -66,7 +66,21 @@ final class DictationCoordinator {
     /// could not be recovered without a relaunch.
     private var isHandlingToggle = false
 
+    /// What has to be loaded before a dictation can start without waiting. R2T2 is one model for
+    /// every language; macOS Speech has one for each.
+    private struct EnginePreparation: Equatable {
+        let engine: TranscriptionEngineChoice
+        var language: DictationRecognitionLanguage?
+        var script: ChineseScriptPreference?
+    }
+
+    /// What was last loaded, or is being loaded. `nil` until the launch preparation starts.
+    private var prepared: EnginePreparation?
+    private var settingsTask: Task<Void, Never>?
+    private let settingsSettleTime: Duration
+
     deinit {
+        settingsTask?.cancel()
         audioLevelTask?.cancel()
         recordingTimeoutTask?.cancel()
     }
@@ -79,9 +93,11 @@ final class DictationCoordinator {
         transcriptionEngine: TranscriptionEngine? = nil,
         focusedTextInserter: FocusedTextInserter = AccessibilityTextInserter(),
         fallbackTextInserter: FallbackTextInserter = ClipboardPasteFallback(),
-        clipboardStore: ClipboardStoring = ClipboardStore()
+        clipboardStore: ClipboardStoring = ClipboardStore(),
+        settingsSettleTime: Duration = .seconds(1.5)
     ) {
         self.appState = appState
+        self.settingsSettleTime = settingsSettleTime
         self.microphonePermissionManager = microphonePermissionManager
         self.accessibilityPermissionManager = accessibilityPermissionManager
         self.audioRecorder = audioRecorder
@@ -102,17 +118,57 @@ final class DictationCoordinator {
 
     /// Called when the app terminates, so the local model is freed before exit-time teardown.
     func releaseTranscriptionResources() {
+        settingsTask?.cancel()
         transcriptionTask?.cancel()
         activeStreamingEngine = nil
         transcriptionEngine.releaseResources()
     }
 
+    /// What the current settings need.
+    private var neededPreparation: EnginePreparation {
+        let language = appState.selectedRecognitionLanguage
+        let engine = appState.selectedTranscriptionEngine.resolvedEngine(for: language)
+        guard engine == .appleSpeech else { return EnginePreparation(engine: engine) }
+        return EnginePreparation(engine: engine, language: language, script: appState.selectedChineseScriptPreference)
+    }
+
+    private var canPrepare: Bool {
+        switch appState.dictationState {
+        case .idle, .error: true
+        case .recording, .transcribing, .inserting: false
+        }
+    }
+
+    /// Call after any change of state. When the settings have come to need another engine or
+    /// language, it is loaded now instead of on the next dictation.
+    ///
+    /// The language shortcut steps through every language, and one of them may need a 1.5 GB
+    /// download, so the settings have to stay as they are for a moment first.
+    func prepareIfSettingsChanged() {
+        guard let prepared, prepared != neededPreparation, canPrepare, settingsTask == nil else { return }
+        settingsTask = Task { [weak self, settingsSettleTime] in
+            var settled: EnginePreparation?
+            while let needed = self?.neededPreparation, needed != settled {
+                settled = needed
+                try? await Task.sleep(for: settingsSettleTime)
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.settingsTask = nil
+            guard self.prepared != self.neededPreparation, self.canPrepare else { return }
+            await self.prepareForFirstDictation()
+        }
+    }
+
     /// Loads the model in the background at launch so the first dictation does not pay for it.
     func prepareForFirstDictation() async {
+        prepared = neededPreparation
         appState.setLocalModelReadiness(.preparing)
         appState.setDebugMessage("Preloading transcription model")
         AppLogger.log("prepareForFirstDictation: preloading transcription model")
-        await transcriptionEngine.prewarm()
+        await transcriptionEngine.prewarm(
+            language: appState.selectedRecognitionLanguage,
+            chineseScriptPreference: appState.selectedChineseScriptPreference
+        )
 
         // Simple test or alternate engines do not report their own lifecycle. Reaching this point
         // still means their best-effort prewarm completed, so finish the state transition for them.

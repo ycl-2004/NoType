@@ -6,9 +6,10 @@ protocol TranscriptionEngine {
         chineseScriptPreference: ChineseScriptPreference
     ) async throws -> TranscriptResult
 
-    /// Loads whatever the first transcription would otherwise have to load. Best effort: failures
-    /// are absorbed here so the real attempt can surface them with proper error handling.
-    func prewarm() async
+    /// Loads whatever the first transcription with these settings would otherwise have to load. Best
+    /// effort: failures are absorbed here so the real attempt can surface them with proper error
+    /// handling.
+    func prewarm(language: DictationRecognitionLanguage, chineseScriptPreference: ChineseScriptPreference) async
 
     /// Frees loaded models before the process exits. llama.cpp aborts in its exit-time Metal
     /// teardown while a model is still loaded, so quitting with R2T2 resident crashed NoType.
@@ -41,6 +42,6 @@ protocol StreamingTranscriptionEngine: TranscriptionEngine {
 }
 
 extension TranscriptionEngine {
-    func prewarm() async {}
+    func prewarm(language: DictationRecognitionLanguage, chineseScriptPreference: ChineseScriptPreference) async {}
     func releaseResources() {}
 }

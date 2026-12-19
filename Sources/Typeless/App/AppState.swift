@@ -91,7 +91,7 @@ final class AppState: ObservableObject {
     /// dictation, so it applies without a restart.
     var shadowsPauseDecoding: Bool { userDefaults.bool(forKey: DefaultsKey.shadowsPauseDecoding) }
 
-    init(userDefaults: UserDefaults = .standard) {
+    init(userDefaults: UserDefaults = .standard, preferredLanguages: [String] = Locale.preferredLanguages) {
         self.userDefaults = userDefaults
         showsVoiceOverlay = userDefaults.object(forKey: DefaultsKey.showsVoiceOverlay) as? Bool ?? true
         showsLiveTranscript = userDefaults.object(forKey: DefaultsKey.showsLiveTranscript) as? Bool ?? true
@@ -103,7 +103,8 @@ final class AppState: ObservableObject {
                 ?? VoiceOverlayTiming.defaultDuration
         )
         let savedValue = userDefaults.string(forKey: DefaultsKey.recognitionLanguage)
-        selectedRecognitionLanguage = DictationRecognitionLanguage(rawValue: savedValue ?? "") ?? .mixed
+        selectedRecognitionLanguage = DictationRecognitionLanguage(rawValue: savedValue ?? "")
+            ?? .initial(preferredLanguages: preferredLanguages)
         let savedChineseScriptPreference = userDefaults.string(forKey: DefaultsKey.chineseScriptPreference)
         selectedChineseScriptPreference = ChineseScriptPreference(rawValue: savedChineseScriptPreference ?? "") ?? .followModel
         selectedTranscriptionEngine = Self.loadTranscriptionEngine(from: userDefaults)

@@ -366,9 +366,88 @@ struct DictationCoordinatorTests {
 
         await coordinator.prepareForFirstDictation()
 
-        #expect(engine.prewarmCallCount == 1)
+        #expect(engine.prewarmed == [appState.selectedRecognitionLanguage])
         #expect(appState.dictationState == .idle)
         #expect(appState.localModelReadiness == .ready)
+    }
+
+    /// Auto always uses R2T2, so someone who prefers macOS Speech used to meet a cold model there.
+    @Test
+    func switchingToAnotherEngineLoadsItBeforeTheNextDictation() async throws {
+        guard TranscriptionEngineChoice.isAppleSpeechAvailable else { return }
+        let (appState, engine, coordinator) = makePreparation(engine: .appleSpeech, language: .chinese)
+        coordinator.prepareIfSettingsChanged()
+        await coordinator.prepareForFirstDictation()
+
+        appState.setRecognitionLanguage(.mixed)
+        try await waitUntil { engine.prewarmed.count == 2 }
+
+        #expect(engine.prewarmed == [.chinese, .mixed], "launch loads once, the switch once more")
+    }
+
+    /// The language shortcut steps through Auto on the way to the next language.
+    @Test
+    func passingThroughASettingLoadsNothingForIt() async throws {
+        guard TranscriptionEngineChoice.isAppleSpeechAvailable else { return }
+        let (appState, engine, coordinator) = makePreparation(engine: .appleSpeech, language: .english)
+        await coordinator.prepareForFirstDictation()
+
+        appState.setRecognitionLanguage(.mixed)
+        appState.setRecognitionLanguage(.chinese)
+        try await waitUntil { engine.prewarmed.count == 2 }
+        appState.setRecognitionLanguage(.mixed)
+        appState.setRecognitionLanguage(.chinese)
+        try await Task.sleep(for: .milliseconds(120))
+
+        #expect(engine.prewarmed == [.english, .chinese])
+    }
+
+    @Test
+    func aLanguageTheLoadedModelCoversLoadsNothing() async throws {
+        let (appState, engine, coordinator) = makePreparation(engine: .r2t2, language: .chinese)
+        await coordinator.prepareForFirstDictation()
+
+        appState.setRecognitionLanguage(.mixed)
+        appState.setChineseScriptPreference(.traditional)
+        try await Task.sleep(for: .milliseconds(120))
+
+        #expect(engine.prewarmed == [.chinese])
+    }
+
+    @Test
+    func anEngineChosenWhileRecordingLoadsAfterTheDictation() async throws {
+        guard TranscriptionEngineChoice.isAppleSpeechAvailable else { return }
+        let (appState, engine, coordinator) = makePreparation(engine: .r2t2, language: .chinese)
+        await coordinator.prepareForFirstDictation()
+
+        appState.update(for: .recording)
+        appState.setTranscriptionEngine(.appleSpeech)
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(engine.prewarmed.count == 1)
+
+        appState.update(for: .idle)
+        try await waitUntil { engine.prewarmed.count == 2 }
+    }
+
+    /// Wired as the app delegate does, with a short settling time.
+    private func makePreparation(
+        engine choice: TranscriptionEngineChoice, language: DictationRecognitionLanguage
+    ) -> (AppState, PrewarmCountingTranscriptionEngine, DictationCoordinator) {
+        let appState = makeTestAppState()
+        appState.setTranscriptionEngine(choice)
+        appState.setRecognitionLanguage(language)
+        let engine = PrewarmCountingTranscriptionEngine()
+        let coordinator = DictationCoordinator(
+            appState: appState, transcriptionEngine: engine, settingsSettleTime: .milliseconds(30)
+        )
+        appState.onChange = { [weak coordinator] in coordinator?.prepareIfSettingsChanged() }
+        return (appState, engine, coordinator)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while condition() == false, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(condition())
     }
 
     @Test
@@ -1041,7 +1120,7 @@ private struct FailingTranscriptionEngine: TranscriptionEngine {
 
 @MainActor
 private final class PrewarmCountingTranscriptionEngine: TranscriptionEngine {
-    private(set) var prewarmCallCount = 0
+    private(set) var prewarmed: [DictationRecognitionLanguage] = []
 
     func transcribe(
         _ clip: RecordedAudioClip,
@@ -1051,8 +1130,8 @@ private final class PrewarmCountingTranscriptionEngine: TranscriptionEngine {
         .init(text: "")
     }
 
-    func prewarm() async {
-        prewarmCallCount += 1
+    func prewarm(language: DictationRecognitionLanguage, chineseScriptPreference: ChineseScriptPreference) async {
+        prewarmed.append(language)
     }
 }
 
@@ -1073,7 +1152,7 @@ private final class FailingPrewarmTranscriptionEngine: TranscriptionEngine, Loca
         throw TranscriptionError.modelUnavailable(reason)
     }
 
-    func prewarm() async {
+    func prewarm(language: DictationRecognitionLanguage, chineseScriptPreference: ChineseScriptPreference) async {
         onModelReadinessChange?(.failed(reason))
     }
 }

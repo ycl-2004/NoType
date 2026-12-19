@@ -2,7 +2,7 @@ import Testing
 @testable import Typeless
 
 struct StreamingVoiceActivityTests {
-    private static let frame = AudioEnergyVAD().frameLengthSamples
+    private static let frame = AudioFrameLevels().frameLengthSamples
     private static func speech(frames: Int) -> [Float] { [Float](repeating: 0.1, count: frames * frame) }
     private static func silence(frames: Int) -> [Float] { [Float](repeating: 0, count: frames * frame) }
 

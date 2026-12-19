@@ -32,32 +32,14 @@ final class AppleSpeechTranscriptionEngine: TranscriptionEngine, LocalModelReadi
         let locale = await Self.resolveLocale(for: language, chineseScriptPreference: chineseScriptPreference)
         try await prepare(locale)
 
-        let transcriber = SpeechTranscriber(locale: locale, preset: Self.preset)
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-
-        // The results sequence must be consumed while the analyzer runs; draining it afterwards
-        // would deadlock against an analyzer that is waiting for its output to be read.
-        let collector = Task {
-            var segments: [AttributedString] = []
-            for try await result in transcriber.results where result.isFinal {
-                segments.append(result.text)
-            }
-            return segments
-        }
-
+        let segments: [AttributedString]
         do {
-            let file = try Self.openClip(clip)
-            _ = try await analyzer.analyzeSequence(from: file)
-            try await analyzer.finalizeAndFinishThroughEndOfInput()
+            segments = try await Self.recognize(Self.openClip(clip), locale: locale)
         } catch {
-            collector.cancel()
             AppLogger.log("AppleSpeech: analysis failed for \(locale.identifier): \(error.localizedDescription)")
             throw TranscriptionError.failed("Apple speech analysis failed: \(error.localizedDescription)")
         }
 
-        // Long clips arrive as several final segments, one per sentence group. Keeping only the
-        // last one would silently drop everything the user said before the final sentence.
-        let segments = try await collector.value
         let rawText = segments
             .map { String($0.characters) }
             .joined()
@@ -78,15 +60,52 @@ final class AppleSpeechTranscriptionEngine: TranscriptionEngine, LocalModelReadi
         )
         AppLogger.log(
             "AppleSpeech: \(locale.identifier) transcribed \(segments.count) segment(s); " +
-            "raw=\"\(rawText)\" cleaned=\"\(cleanedText)\""
+            "raw length=\(rawText.count) cleaned length=\(cleanedText.count)"
         )
         return TranscriptResult(text: cleanedText, rawText: rawText)
     }
 
+    /// Every final segment of the recording. Long clips arrive as several, one per sentence group, so
+    /// keeping only the last one would silently drop everything said before the final sentence.
+    ///
+    /// Cancelling only the surrounding task does not end this: the analyzer goes on to the end of the
+    /// file, and then either its finalization or its results never return. The analyzer has to be told,
+    /// and nothing waited for after that.
+    nonisolated static func recognize(_ file: AVAudioFile, locale: Locale) async throws -> [AttributedString] {
+        let transcriber = SpeechTranscriber(locale: locale, preset: preset)
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+
+        // The results sequence must be consumed while the analyzer runs; draining it afterwards
+        // would deadlock against an analyzer that is waiting for its output to be read.
+        let collector = Task {
+            var segments: [AttributedString] = []
+            for try await result in transcriber.results where result.isFinal {
+                segments.append(result.text)
+            }
+            return segments
+        }
+
+        return try await withTaskCancellationHandler {
+            do {
+                _ = try await analyzer.analyzeSequence(from: file)
+                try Task.checkCancellation()
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+                try Task.checkCancellation()
+            } catch {
+                collector.cancel()
+                throw error
+            }
+            return try await collector.value
+        } onCancel: {
+            collector.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
+        }
+    }
+
     /// Downloads and reserves the assets for the language the user currently has selected, so the
     /// first dictation does not stall on a model download.
-    func prewarm() async {
-        let locale = await Self.resolveLocale(for: .mixed, chineseScriptPreference: .followModel)
+    func prewarm(language: DictationRecognitionLanguage, chineseScriptPreference: ChineseScriptPreference) async {
+        let locale = await Self.resolveLocale(for: language, chineseScriptPreference: chineseScriptPreference)
         do {
             try await prepare(locale)
         } catch {
@@ -222,7 +241,7 @@ final class AppleSpeechTranscriptionEngine: TranscriptionEngine, LocalModelReadi
 
     /// The clip is already complete by the time this engine runs, so volatile partial results would
     /// only add work. `.transcription` reports finished segments and nothing else.
-    private static let preset: SpeechTranscriber.Preset = .transcription
+    private nonisolated static let preset: SpeechTranscriber.Preset = .transcription
 
     /// `nonisolated` is load-bearing. TCC delivers this callback on a background queue, so a
     /// closure that inherited the engine's `@MainActor` isolation trips Swift's executor assertion

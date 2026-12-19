@@ -132,7 +132,7 @@ struct TranscriptionEngineRoutingTests {
             }
         )
 
-        await router.prewarm()
+        await router.prewarm(language: appState.selectedRecognitionLanguage, chineseScriptPreference: .simplified)
         _ = try await router.transcribe(makeClip(), language: .chinese, chineseScriptPreference: .simplified)
         _ = try await router.transcribe(makeClip(), language: .english, chineseScriptPreference: .followModel)
 
@@ -224,11 +224,48 @@ struct TranscriptionEngineRoutingTests {
                 return engine
             }
         )
-        await router.prewarm()
+        await router.prewarm(language: appState.selectedRecognitionLanguage, chineseScriptPreference: .simplified)
         #expect(loaded != nil)
 
         router.releaseResources()
         #expect(loaded == nil)
+    }
+
+    /// macOS Speech keeps one model per language, so the one that is loaded has to be the one selected.
+    @Test
+    func prewarmingPassesTheSelectedLanguageOn() async {
+        guard TranscriptionEngineChoice.isAppleSpeechAvailable else { return }
+        let appState = AppState(userDefaults: makeIsolatedDefaults())
+        appState.setTranscriptionEngine(.appleSpeech)
+        let apple = RoutingSpyEngine(name: "apple")
+        let router = RoutingTranscriptionEngine(
+            appState: appState, makeAppleEngine: { apple }, makeR2T2Engine: { RoutingSpyEngine(name: "r2t2") }
+        )
+
+        await router.prewarm(language: .english, chineseScriptPreference: .simplified)
+
+        #expect(apple.prewarmed == [.english])
+    }
+
+    /// Switching away from an engine does not stop the load it had begun, and the menu must go on
+    /// describing the engine in use.
+    @Test
+    func aReplacedEngineNoLongerReportsItsReadiness() async {
+        guard TranscriptionEngineChoice.isAppleSpeechAvailable else { return }
+        let appState = AppState(userDefaults: makeIsolatedDefaults())
+        let r2t2 = RoutingSpyEngine(name: "r2t2"), apple = RoutingSpyEngine(name: "apple")
+        let router = RoutingTranscriptionEngine(appState: appState, makeAppleEngine: { apple }, makeR2T2Engine: { r2t2 })
+        var reported: [LocalModelReadiness] = []
+        router.onModelReadinessChange = { reported.append($0) }
+
+        await router.prewarm(language: .chinese, chineseScriptPreference: .simplified)
+        r2t2.onModelReadinessChange?(.preparing)
+        appState.setTranscriptionEngine(.appleSpeech)
+        await router.prewarm(language: .chinese, chineseScriptPreference: .simplified)
+        apple.onModelReadinessChange?(.ready)
+        r2t2.onModelReadinessChange?(.failed("The download was interrupted"))
+
+        #expect(reported == [.preparing, .ready])
     }
 
     private func makeClip() -> RecordedAudioClip {
@@ -241,10 +278,11 @@ struct TranscriptionEngineRoutingTests {
 }
 
 @MainActor
-private final class RoutingSpyEngine: TranscriptionEngine {
+private final class RoutingSpyEngine: TranscriptionEngine, LocalModelReadinessReporting {
+    var onModelReadinessChange: ((LocalModelReadiness) -> Void)?
     let name: String
     private(set) var transcribeCount = 0
-    private(set) var prewarmCount = 0
+    private(set) var prewarmed: [DictationRecognitionLanguage] = []
 
     init(name: String) {
         self.name = name
@@ -259,8 +297,8 @@ private final class RoutingSpyEngine: TranscriptionEngine {
         return TranscriptResult(text: name)
     }
 
-    func prewarm() async {
-        prewarmCount += 1
+    func prewarm(language: DictationRecognitionLanguage, chineseScriptPreference: ChineseScriptPreference) async {
+        prewarmed.append(language)
     }
 }
 
@@ -278,8 +316,6 @@ private final class RoutingStreamingSpyEngine: StreamingTranscriptionEngine {
     ) async throws -> TranscriptResult {
         TranscriptResult(text: "streamed")
     }
-
-    func prewarm() async {}
 
     func beginStreaming(
         language: DictationRecognitionLanguage,

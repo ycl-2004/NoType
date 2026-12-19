@@ -19,12 +19,12 @@ defaults delete local.yichenlin.noType shadowsPauseDecoding            # 关
 
 每次 R2T2 听写开始时读取开关，下一次开始会取消未完成的回放。开启后完整录音在内存中保留到回放结束。影子不跑预览，每送入 100 毫秒音频就等当前解码完成，不能用回放的 `finish` 推算实际出字速度。
 
-`$TMPDIR/notype-debug.log` 按五天保留，2 MiB 上限或系统清理临时目录都可能让记录提前消失。以下 R2T2 诊断行只包含统计信息。macOS Speech 的日志可能含转写原文，排查时只提取所需字段。
+`$TMPDIR/notype-debug.log` 按五天保留，2 MiB 上限或系统清理临时目录都可能让记录提前消失。以下 R2T2 诊断行只包含统计信息。macOS Speech 也只记长度。
 
 - `AudioRecorder: kept recording`：按停止后多收了多少毫秒，以及为什么结束（[ADR-016](016-keep-recording-after-stop.md)）。
 - `stopDictation: timing` 只在复制或插入成功后记录。`total` 从停止请求算到输出返回，包括停止预览和补收音频（`rest`）、停录音（`recorder`）、转写（`transcribe`）与输出（`insert`）。
 - `R2T2: stop`：走的路径（`reused` 直接复用，`awaited` 等一个已在跑的解码，`decoded` 重新解码）、未定稿音频的长度、判断认为松手前安静了多久（`quiet`，还分不出静音或整段没有人声时写作 `quiet=n/as`）。
-- `R2T2: levels`：整段录音每 100 毫秒一帧的音量分布（最小、各分位、最大）、超过 0.02 的帧占比、开头和结尾 0.3 秒里最响的一帧。
+- `R2T2: levels`：整段录音每 100 毫秒一帧的音量分布（最小、各分位、最大）、超过 0.02 的帧占比（只用来比较录音，不用来判断人声）、开头和结尾 0.3 秒里最响的一帧。
 - `R2T2: envelope`：每一帧的音量，按顺序两位数一帧，表示比满幅低多少分贝，99 表示更轻。`RoomNoiseGate` 用的就是这同一批整数，所以日志能逐帧回放出 app 里的判断。
 - `R2T2: progress`：每次解码到录音的第几秒、那时一共出了多少字。它说明字落在录音的哪一段。
 - `R2T2: shadow` 对比去掉语言标记后、清洗前的两份转写。`match=same` 为逐字相同，`punctuation` 为忽略大小写、仅保留字母和数字后相同，其余为 `different`。`missing` 和 `extra` 统计影子少出和多出的字母与数字，`lostEnding` 统计结尾连续缺少的个数，单靠它无法区分改写和漏音。`cuts` 给出切点。按 `path` 区分复用、等待与重新解码，另计 `shadow cancelled` 和 `shadow failed`。
@@ -44,7 +44,7 @@ defaults delete local.yichenlin.noType shadowsPauseDecoding            # 关
 
 ## 停顿解码的机制
 
-说话停顿满 0.5 秒就解码到此为止的音频。解码范围是语音加 0.5 秒静音，和 `TrailingSilenceTrimmer` 保留的余量相同。之后有三种走向：
+说话停顿满 0.5 秒就解码到此为止的音频。解码范围是语音加 0.5 秒静音。之后有三种走向：
 
 - 接着说（之后累计 0.3 秒以上的人声），且这段已满 6 秒、文字非空、按现在的底噪看切点前的半秒仍是静音：定稿成一段，松手时只欠后面的音频。
 - 之后只有静音：松手时直接用这段文字，不再解码。

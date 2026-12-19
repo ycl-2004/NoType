@@ -6,7 +6,7 @@ struct AudioChunkerTests {
     private let samplesPerFrame = 1_600
 
     /// Decibels below full scale, as logged dictations on the built-in microphone have them. The
-    /// speech is quieter than `AudioEnergyVAD`'s fixed threshold, which is 34 on this scale.
+    /// speech is quieter than a fixed level of 0.02, which is 34 on this scale.
     private let speech = 45
     private let room = 65
 

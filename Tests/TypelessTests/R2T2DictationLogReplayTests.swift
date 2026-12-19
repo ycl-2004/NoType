@@ -29,7 +29,7 @@ struct R2T2DictationLogReplayTests {
 
         var seconds: Double { Double(frames.count) / 10 }
         var audio: [Float] {
-            let frameLength = AudioEnergyVAD().frameLengthSamples
+            let frameLength = AudioFrameLevels().frameLengthSamples
             return frames.flatMap { level in
                 [Float](repeating: level >= RoomNoiseGate.quietest ? 0 : Float(pow(10, -Double(level) / 20)), count: frameLength)
             }
@@ -68,7 +68,7 @@ struct R2T2DictationLogReplayTests {
                 runtime: runtime, language: .mixed, chineseScriptPreference: .followModel,
                 policy: .decodingAtPauses, previewsEnabled: false, logsDiagnostics: false
             )
-            let frameLength = AudioEnergyVAD().frameLengthSamples
+            let frameLength = AudioFrameLevels().frameLengthSamples
             let audio = dictation.audio
             for start in stride(from: 0, to: audio.count, by: frameLength) {
                 await session.append(Array(audio[start..<start + frameLength]))
@@ -90,7 +90,7 @@ struct R2T2DictationLogReplayTests {
             let listenedUntil = Double((cuts.last ?? 0) + kept) / rate
             guard listenedUntil < total else { continue }
             reusedEndings += 1
-            let later = dictation.progress.dropLast().filter { $0.seconds >= listenedUntil - TrailingSilenceTrimmer.keptPadding }
+            let later = dictation.progress.dropLast().filter { $0.seconds >= listenedUntil - (R2T2StreamPolicy.decodingAtPauses.pauseDuration ?? 0) }
             if later.isEmpty == false { checkableEndings += 1 }
             let final = dictation.progress.last?.characters ?? 0
             for point in later {

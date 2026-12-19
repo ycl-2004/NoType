@@ -64,7 +64,8 @@ against Auto:
 With the language fixed, the hotwords took effect: Ghostty, Claude Code, NoType, HTML, Q4, Q8 and
 GB came out exactly as listed. The pure English passage was identical in both modes, and English
 words inside Chinese sentences were not translated. English mode on Chinese speech also returned
-Chinese rather than a translation. parser still came out as Parse.
+Chinese rather than a translation. parser still came out as Parse. On 88 all-English public clips
+中文优先 did translate some sentences into Chinese ([ADR-024](024-first-language-follows-the-mac.md)).
 
 ## Consequences
 

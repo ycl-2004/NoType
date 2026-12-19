@@ -10,10 +10,10 @@ enum R2T2SegmentDecoder {
     static let maximumSamples = Int(AudioChunker.maximumChunkDuration) * R2T2Paths.sampleRate
 
     static func ranges(for samples: [Float]) -> [Range<Int>] {
-        let vad = AudioEnergyVAD()
+        let frames = AudioFrameLevels()
         return AudioChunker.chunkRanges(
-            levels: vad.decibelsBelowFullScale(in: samples), totalSamples: samples.count,
-            samplesPerFrame: vad.frameLengthSamples, sampleRate: R2T2Paths.sampleRate
+            levels: frames.decibelsBelowFullScale(in: samples), totalSamples: samples.count,
+            samplesPerFrame: frames.frameLengthSamples, sampleRate: R2T2Paths.sampleRate
         )
     }
 
@@ -130,8 +130,7 @@ final class R2T2AudioStream: Sendable {
 /// been shown to find them in real dictations. See ADR-015.
 struct R2T2StreamPolicy: Sendable {
     /// Silence after speech that starts a decode of the audio so far. The decode covers the speech
-    /// plus this much silence, which is the padding `TrailingSilenceTrimmer` keeps for a trailing
-    /// consonant below the energy threshold. `nil` decodes only at the segment limit and at stop.
+    /// plus this much silence, so a trailing consonant that sounds like silence is still in it. `nil` decodes only at the segment limit and at stop.
     var pauseDuration: TimeInterval?
 
     /// A decoded pause shorter than this is not committed, so short stretches keep being decoded
@@ -145,7 +144,7 @@ struct R2T2StreamPolicy: Sendable {
     /// Decoding at pauses, as measured in ADR-015. The replay measurement, the tests and
     /// `R2T2PauseDecodingShadow` use it; dictation does not.
     static let decodingAtPauses = R2T2StreamPolicy(
-        pauseDuration: TrailingSilenceTrimmer.keptPadding,
+        pauseDuration: 0.5,
         minimumSegmentDuration: 6,
         resumedSpeechDuration: 0.3
     )

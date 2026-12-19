@@ -94,7 +94,7 @@ open /Applications/NoType.app
 
 **辨識**
 
-- **Language：** `Auto (中英混说)`、`English`，或 `中文优先`（以中文為主，夾少量英文）。
+- **Language：** `中文优先`（以中文為主，夾少量英文）、`Auto (中英混说)` 或 `English`。Mac 的第一語言是中文時，預設是 `中文优先`，否則是 `Auto`。
 - **Chinese Script：** `As Recognized`（跟隨模型）、`简体` 或 `繁體`。
 - **Hotwords…** 會開啟一個文字檔，每行一個人名或術語，讓 R2T2 照你的寫法輸出。清單上限約 1,000 個字元，下一次聽寫就生效。
 - 語助詞和重複標點以固定規則清理，不會用語言模型改寫你說的話。
@@ -142,7 +142,7 @@ open /Applications/NoType.app
 | 公開對話的中英混說：[ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) 的 358 段、2 位說話者（每個漢字或英文單詞算一個單位） | 9.79% | 14.16% |
 | 作者照稿朗讀：5 段（按字元計） | 3.61% | 4.90% |
 
-上表沒有使用熱詞。加入 14 個熱詞後，`中文优先` 是 9.66% 和 3.09%；`Auto` 則在 358 段混說中有 148 段[沒有輸出任何文字](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)。**如果你使用熱詞，或以中文為主，請選 `中文优先`。**
+上表沒有使用熱詞。加入 14 個熱詞後，`中文优先` 是 9.66% 和 3.09%；模型在 `Auto` 下則有 148 段（共 358 段混說）[沒有寫出任何文字](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)，NoType 會改用 `中文优先` 再轉寫一次。**以中文為主時請用 `中文优先`。** 整段都說英文時請改用 `English` 或 `Auto`，因為 `中文优先` [可能會翻譯成中文](docs/known-issues.md#14-中文优先-can-translate-all-english-speech)。
 
 同一台Mac上另以6個公開測試集各固定抽樣200段（關熱詞）覆測不同口音與語境。
 
@@ -162,7 +162,7 @@ open /Applications/NoType.app
 - 音訊由 llama.cpp 與 Metal，或 macOS 內建的辨識器在你的 Mac 上轉寫，不會上傳。
 - NoType 沒有帳號、分析或遙測。它只會連線到 Hugging Face 下載 R2T2；使用 macOS Speech 時，macOS 可能向 Apple 下載語言模型。
 - R2T2 的音訊只放在記憶體。macOS Speech 使用暫存 WAV 檔，每次嘗試後都會刪除。
-- 除錯日誌只留在你的 Mac，最多保留五天，上限 2 MiB。內容包括耗時、文字長度，以及你在哪個 App 聽寫。使用 macOS Speech 時還會包含轉寫文字，分享前請先檢查。
+- 除錯日誌只留在你的 Mac，最多保留五天，上限 2 MiB。內容包括耗時、文字長度，以及你在哪個 App 聽寫。不包含你說的話。
 - `Insert + Copy`、`Copy Only` 和貼上都會寫入剪貼簿，剪貼簿管理工具可能保留副本。
 
 | 權限 | 用途 |
@@ -187,7 +187,7 @@ App 沒有自動更新。更新時直接替換 `/Applications` 裡的 App，語�
 <details>
 <summary>NoType 能在同一句話裡辨識中文和英文嗎？</summary>
 
-可以，這正是它的用途。`Auto (中英混说)` 會自動判斷語言；`中文优先` 適合夾著英文術語的中文句子，在[上面的測試](#準確率與速度)中錯誤更少。
+可以，這正是它的用途。`中文优先` 適合夾著英文術語的中文句子，在[上面的測試](#準確率與速度)中錯誤更少；`Auto (中英混说)` 會自動判斷語言。
 
 </details>
 
@@ -296,10 +296,8 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/build
 ## 已知限制
 
 - 只支援中文和英文。
-- `Auto` 可能[沒有輸出任何文字](docs/known-issues.md#13-r2t2-can-return-an-empty-transcript-in-auto)，多半發生在使用熱詞時。遇到時請改用 `中文优先`。
 - [人名和術語](docs/known-issues.md#5-names-and-technical-terms-are-still-misheard)即使加了熱詞仍可能聽錯。R2T2 會把 `NoType` 寫成 `no type`。
 - 超過 24 秒的錄音會在停頓處分段轉寫，分段處的標點是近似的。
-- 句末的簡短結束語（例如「谢谢」）[可能被刪掉](docs/known-issues.md#4-a-transcript-consisting-only-of-a-hallucination-is-still-inserted)，即使你真的說了。這項清理是為了去掉模型自行編造的結尾，無法分辨兩者。
 - 熱詞只對 R2T2 有效。
 - App 尚未公證，也沒有自動更新。
 

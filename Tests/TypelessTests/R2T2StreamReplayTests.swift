@@ -112,12 +112,13 @@ struct R2T2StreamReplayTests {
     /// The recording from `lead` seconds before its first speech (or from its start) to `tail`
     /// seconds after its last.
     private static func clip(_ samples: [Float], lead: Double?, tail: Double) -> [Float] {
-        let vad = AudioEnergyVAD()
-        let activity = vad.voiceActivity(in: samples)
+        let frames = AudioFrameLevels()
+        // These recordings are loud enough for a fixed level: 0.02, or 34 dB below full scale.
+        let activity = frames.decibelsBelowFullScale(in: samples).map { $0 < 34 }
         guard let first = activity.firstIndex(of: true), let last = activity.lastIndex(of: true) else { return samples }
         let rate = Double(R2T2Paths.sampleRate)
-        let start = lead.map { max(0, first * vad.frameLengthSamples - Int($0 * rate)) } ?? 0
-        let end = min(samples.count, (last + 1) * vad.frameLengthSamples + Int(tail * rate))
+        let start = lead.map { max(0, first * frames.frameLengthSamples - Int($0 * rate)) } ?? 0
+        let end = min(samples.count, (last + 1) * frames.frameLengthSamples + Int(tail * rate))
         return Array(samples[start..<end])
     }
 

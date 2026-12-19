@@ -174,7 +174,7 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
         }
     }
 
-    func prewarm() async {
+    func prewarm(language: DictationRecognitionLanguage, chineseScriptPreference: ChineseScriptPreference) async {
         do {
             _ = try await loadRuntime()
         } catch {
@@ -234,7 +234,7 @@ final class R2T2TranscriptionEngine: StreamingTranscriptionEngine, LocalModelRea
 
     private func loadSamples(for clip: RecordedAudioClip) throws -> [Float] {
         do {
-            return try AudioSamplesLoader.loadSamplesTrimmingTrailingSilence(for: clip)
+            return try AudioSamplesLoader.loadSamples(for: clip)
         } catch let error as TranscriptionError {
             throw error
         } catch {

@@ -3,7 +3,7 @@ import Testing
 @testable import Typeless
 
 struct RecordingTailTests {
-    private static let frame = AudioEnergyVAD().frameLengthSamples
+    private static let frame = AudioFrameLevels().frameLengthSamples
     private static let speech: Float = 0.05
     private static let room: Float = 0.0005
 

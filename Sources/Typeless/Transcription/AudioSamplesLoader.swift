@@ -5,29 +5,7 @@ import Foundation
 enum AudioSamplesLoader {
     static let sampleRate = 16_000
 
-    static func loadSamplesTrimmingTrailingSilence(for clip: RecordedAudioClip) throws -> [Float] {
-        let samples = try loadSamples(for: clip)
-        guard samples.isEmpty == false else { return samples }
-
-        let vad = AudioEnergyVAD()
-        guard let keptCount = TrailingSilenceTrimmer.trimmedSampleCount(
-            voiceActivity: vad.voiceActivity(in: samples),
-            totalSamples: samples.count,
-            samplesPerFrame: vad.frameLengthSamples,
-            sampleRate: sampleRate
-        ) else {
-            return samples
-        }
-
-        let removedSeconds = Double(samples.count - keptCount) / Double(sampleRate)
-        AppLogger.log(
-            "AudioSamplesLoader: trimmed \(String(format: "%.2f", removedSeconds))s of trailing silence, " +
-                "transcribing \(String(format: "%.2f", Double(keptCount) / Double(sampleRate)))s"
-        )
-        return Array(samples.prefix(keptCount))
-    }
-
-    /// The whole recording, silent tail included.
+    /// The whole recording, silent tail included: a tail that sounds silent can be quiet speech.
     static func loadSamples(for clip: RecordedAudioClip) throws -> [Float] {
         let audioFile = try AVAudioFile(
             forReading: clip.requireFileURL(),
@@ -65,17 +43,10 @@ enum AudioSamplesLoader {
     }
 }
 
-/// Small energy VAD that trims a silent tail. The threshold and 100 ms frame match the previous
-/// local implementation's behavior. The threshold is above ordinary speech on the built-in
-/// microphone at a low input volume (known issue 2). Pauses while streaming and split points are
-/// found by `RoomNoiseGate`, which shares the frame and the level but not the threshold.
-struct AudioEnergyVAD {
+/// How loud audio is, one 100 ms frame at a time. `RoomNoiseGate` decides from these levels which
+/// frames are speech.
+struct AudioFrameLevels {
     let frameLengthSamples = 1_600
-    let energyThreshold: Float = 0.02
-
-    func voiceActivity(in waveform: [Float]) -> [Bool] {
-        frames(of: waveform).map(isVoiced)
-    }
 
     /// Each frame's level on the scale `RoomNoiseGate` and the debug log use.
     func decibelsBelowFullScale(in waveform: [Float]) -> [Int] {
@@ -89,12 +60,7 @@ struct AudioEnergyVAD {
         }
     }
 
-    /// The decision for one frame, so audio that is still arriving is judged by the same rule.
-    func isVoiced(_ frame: ArraySlice<Float>) -> Bool {
-        level(of: frame) > energyThreshold
-    }
-
-    /// What the threshold is compared with: the root mean square of the frame's samples.
+    /// The root mean square of the frame's samples.
     func level(of frame: ArraySlice<Float>) -> Float {
         guard frame.isEmpty == false else { return 0 }
 
@@ -108,11 +74,11 @@ struct AudioEnergyVAD {
 /// Emits the same complete frames to the recording tail and the diagnostic envelope, regardless
 /// of where a microphone buffer happens to end.
 struct AudioFrameMeter {
-    let vad = AudioEnergyVAD()
+    let frames = AudioFrameLevels()
     private var partialFrame: [Float] = []
 
     mutating func append(_ samples: [Float], report: (Float) -> Void) {
-        let length = vad.frameLengthSamples
+        let length = frames.frameLengthSamples
         // Measure aligned frames in place. Only a frame spanning two taps needs a copy.
         var remaining = samples[...]
         if !partialFrame.isEmpty {
@@ -120,11 +86,11 @@ struct AudioFrameMeter {
             partialFrame.append(contentsOf: remaining.prefix(needed))
             remaining = remaining.dropFirst(needed)
             guard partialFrame.count == length else { return }
-            report(vad.level(of: partialFrame[...]))
+            report(frames.level(of: partialFrame[...]))
             partialFrame.removeAll(keepingCapacity: true)
         }
         while remaining.count >= length {
-            report(vad.level(of: remaining.prefix(length)))
+            report(frames.level(of: remaining.prefix(length)))
             remaining = remaining.dropFirst(length)
         }
         partialFrame.append(contentsOf: remaining)

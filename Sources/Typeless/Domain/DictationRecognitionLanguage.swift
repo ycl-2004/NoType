@@ -5,6 +5,15 @@ enum DictationRecognitionLanguage: String, MenuOption {
     case english
     case chinese
 
+    /// The mode until one is chosen, from the Mac's preferred languages in order.
+    ///
+    /// 中文优先 makes fewer errors on Chinese with English words, but it can translate whole English
+    /// sentences into Chinese, so it is only the start for someone who reads Chinese first (ADR-024).
+    static func initial(preferredLanguages: [String]) -> DictationRecognitionLanguage {
+        let first = preferredLanguages.first.map { Locale(identifier: $0).language.languageCode }
+        return first == .chinese ? .chinese : .mixed
+    }
+
     var menuTitle: String {
         switch self {
         case .mixed:
@@ -23,7 +32,7 @@ enum DictationRecognitionLanguage: String, MenuOption {
         case .english:
             "For speech mostly in English"
         case .chinese:
-            "For Chinese with some English words"
+            "Chinese with English words, not sentences"
         }
     }
 
