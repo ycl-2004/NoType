@@ -1,5 +1,48 @@
 # NoType · 听写模型实测
 
+## 试过的模型一览
+
+换模型前先看这里。**现在用的是 R2T2 Q4_K_M。** 新候选要用同样的录音和[计分口径](#复核口径)跑一遍，再和第一张表比。
+
+### 同一套录音测过，可以直接比
+
+Apple M4，16 GB。5 段个人录音，共 388 个计分字符。错字率越低越好。每行取该模型在个人录音上错字率最低的设置，R2T2 为中文优先加 14 个热词，内存是当时的构建；现在的构建在另一套回放里约 0.79 GB（[ADR-018](../docs/decisions/018-r2t2-memory-and-previews.md)）。
+
+| 模型 | 测试日期 | 结论 | 错字率 | 专名原样写对 | 整段解码中位数 | 模型体积 | 峰值内存 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| **R2T2 Q4_K_M** | 2026-12-12 | **在用** | **3.09%** | **6/7** | 1.07 秒 | 1.46 GB | 1.50 GB |
+| Fun-ASR-Nano-2512 | 2026-12-13 | 不换 | 4.38% | 4/7 | **0.63 秒** | 1.68 GB | 3.10 GB |
+| Cohere Transcribe 2（8 位） | 2026-12-13 | 不换 | 5.93% | 3/7 | 0.65 秒 | 2.57 GB | 3.22 GB |
+| GLM-ASR-Nano-2512（4 位） | 2026-12-13 | 不换 | 6.19% | 3/7 | 0.82 秒 | 1.29 GB | 2.54 GB |
+
+```mermaid
+xychart-beta
+    title "个人录音错字率（%，越低越好）"
+    x-axis ["R2T2", "Fun-ASR", "Cohere 2", "GLM-ASR"]
+    y-axis "错字率" 0 --> 7
+    bar [3.09, 4.38, 5.93, 6.19]
+```
+
+- **Fun-ASR-Nano-2512**：快约四成，公开对话里没有空文本，但技术词错得多，内存翻倍。想要更快时，它是第一个值得重测的。
+- **Cohere Transcribe 2**：4 秒以上的混说和纯英文更准，短句和专名明显更差，不支持热词。
+- **GLM-ASR-Nano-2512**：各项都落后，不支持热词，只跑了个人录音。
+- **R2T2 Q8_0**：2026-11-26 用同样 5 段、不带热词单独对照过。错字率 3.9%，Q4 是 4.4%，差两个字；慢约 20%，多占约 0.7 GB 内存（[已知问题 #5](../docs/known-issues.md#5-names-and-technical-terms-are-still-misheard)）。
+
+### 用过或内置，没按这套录音测过
+
+下面的数字来自各自当时的测试，不能和上表比。
+
+| 模型 | 在 NoType 里的时间 | 现状 | 为什么 |
+| --- | --- | --- | --- |
+| macOS Speech | 2026-09-04 起 | 可选 | 10.6 秒中文录音说完后只等 0.083 秒，但一次只认一种语言，中英混说会变成拼音（[ADR-004](../docs/decisions/004-two-engine-routing.md)） |
+| Qwen3-ASR 0.6B INT8 | 2026-09-09 至 11-26 | 已删除 | 超过约 30 秒会大量漏字。R2T2 由同系列更大的 1.7B 训练而来，取代了它（[ADR-008](../docs/decisions/008-qwen3-asr-replaces-whisper.md)、[ADR-012](../docs/decisions/012-r2t2-only-local-engine.md)） |
+| SenseVoice Small | 2026-09-09 至 11-26 | 已删除 | 只为对比加入，后来不再使用，没有留下准确率数据（[ADR-006](../docs/decisions/006-sensevoice-engine-and-model-storage.md)） |
+| Whisper large-v3-turbo | 至 2026-09-09 | 已删除 | 每次听写要解码三遍，静音时会编出「谢谢大家」，安装包约 1.4 GB（[ADR-008](../docs/decisions/008-qwen3-asr-replaces-whisper.md)） |
+
+两代 Whisper 的速度、内存和体积对照在 [2026-08-16 的分析表](notype-model-analysis-20260816/NoType-Local-Model-Analysis-2026-08-16.xlsx)，只用了一段 12.43 秒的合成语音。
+
+---
+
 以下离线对照中的 R2T2 中文优先加热词组使用 14 个热词。开发版的内存和实时回放数据见 [ADR-018](../docs/decisions/018-r2t2-memory-and-previews.md)。
 
 ## Fun-ASR-Nano-2512 与 GLM-ASR-Nano-2512 对照
